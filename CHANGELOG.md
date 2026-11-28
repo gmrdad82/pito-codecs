@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `Video::exact_times()` and `GpuVideo::exact_times()` give each frame from `decode_video` and `decode_video_gpu` its exact presentation time: `pts` in the video track's own ticks, with the track's `time_base`, counted from the file's start like every time in the media front. A player of a variable-rate file (screen and phone recordings) can place each picture by its own time with no second pass over the container. Without the call, `pts` is still the picture's number at the average frame rate. `VideoFrame::time_base()` joins `VideoFrame::pts()`.
+
 ## v5.3.0 — 2026-11-22
 
 ### Added

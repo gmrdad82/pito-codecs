@@ -9,7 +9,7 @@ pub(super) use super::base::{gop_start, video_track};
 use super::demux::{Demux, Stream};
 
 use super::picture::{Color, fit_width, rotate, to_rgba_color};
-use crate::media::{Codec, Error, Frame, Packet, Result, Rgba, Route};
+use crate::media::{Codec, Error, Frame, Packet, Result, Rgba, Route, TimeBase};
 
 pub enum Decoder {
     H264 {
@@ -211,6 +211,7 @@ const BEHIND: usize = 6;
 
 pub struct Frames {
     pub reason: Option<String>,
+    pub time_base: TimeBase,
     demux: Demux,
     track: usize,
     dec: Decoder,
@@ -441,7 +442,8 @@ impl Frames {
         from: f64,
         (dec, reason): (Decoder, Option<String>),
     ) -> Result<Frames> {
-        let skip = skipper(&demux.stream(track)?);
+        let stream = demux.stream(track)?;
+        let skip = skipper(&stream);
         let end = match &demux {
             Demux::Mp4(r) => r.tracks.get(track).and_then(|t| t.edit_end).map(|e| {
                 let starts = demux.starts();
@@ -463,6 +465,7 @@ impl Frames {
         };
         Ok(Frames {
             reason,
+            time_base: stream.time_base,
             demux,
             track,
             dec,

@@ -63,7 +63,7 @@ impl Source {
     }
 }
 
-struct Inner(Box<native::Frames>, (u32, u32));
+struct Inner(Box<native::Frames>, Option<(u32, u32)>);
 
 pub struct Video {
     inner: Inner,
@@ -107,6 +107,12 @@ pub fn open(
 }
 
 impl Video {
+    pub fn exact_times(mut self) -> Self {
+        self.time_base = self.inner.0.time_base;
+        self.inner.1 = None;
+        self
+    }
+
     pub(super) fn advance(&mut self, from: f64, frames: u64) -> Result<()> {
         self.inner.0.advance(from)?;
         self.left = Some(frames);
@@ -125,7 +131,9 @@ impl Video {
         let Some(mut frame) = frames.next_frame()? else {
             return Ok(None);
         };
-        frame.pts = frame_at(frames.seconds(frame.pts), *fps);
+        if let Some(fps) = *fps {
+            frame.pts = frame_at(frames.seconds(frame.pts), fps);
+        }
         frame.time_base = self.time_base;
         if (frame.width, frame.height) != (self.width, self.height) {
             frame = resize(&frame, self.width, self.height);
@@ -160,6 +168,13 @@ impl VideoFrame {
         }
     }
 
+    pub fn time_base(&self) -> TimeBase {
+        match self {
+            VideoFrame::Gpu(f) => f.time_base(),
+            VideoFrame::Cpu(f) => f.time_base,
+        }
+    }
+
     pub fn size(&self) -> (u32, u32) {
         match self {
             VideoFrame::Gpu(f) => f.size(),
@@ -176,7 +191,7 @@ enum GpuRoute {
     Gpu {
         scaler: Option<GpuScaler>,
         frames: Box<native::Frames>,
-        fps: (u32, u32),
+        fps: Option<(u32, u32)>,
     },
     Cpu(Video),
 }
@@ -262,7 +277,7 @@ pub fn decode_video_gpu(
                 inner: GpuRoute::Gpu {
                     scaler,
                     frames: Box::new(frames),
-                    fps,
+                    fps: Some(fps),
                 },
                 route: Route::Gpu,
                 reasons,
@@ -290,7 +305,7 @@ fn native_video(
 ) -> Video {
     Video {
         route: frames.route(),
-        inner: Inner(Box::new(frames), fps),
+        inner: Inner(Box::new(frames), Some(fps)),
         reasons,
         width: size.0,
         height: size.1,
@@ -312,6 +327,25 @@ impl GpuVideo {
             color,
             inner: GpuRoute::Cpu(video),
         }
+    }
+
+    pub fn exact_times(mut self) -> Self {
+        match self.inner {
+            GpuRoute::Gpu {
+                ref frames,
+                ref mut fps,
+                ..
+            } => {
+                self.time_base = frames.time_base;
+                *fps = None;
+            }
+            GpuRoute::Cpu(video) => {
+                let video = video.exact_times();
+                self.time_base = video.time_base;
+                self.inner = GpuRoute::Cpu(video);
+            }
+        }
+        self
     }
 
     pub fn on_gpu(&self) -> bool {
@@ -342,7 +376,10 @@ impl GpuVideo {
         let Some(mut frame) = frames.next_gpu()? else {
             return Ok(None);
         };
-        let pts = frame_at(frames.seconds(frame.pts()), fps);
+        let pts = match fps {
+            Some(fps) => frame_at(frames.seconds(frame.pts()), fps),
+            None => frame.pts(),
+        };
         if !frame.on_gpu() {
             let Some(mut cpu) = frame.into_cpu() else {
                 return Ok(None);

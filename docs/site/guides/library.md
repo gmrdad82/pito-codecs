@@ -28,6 +28,16 @@ h264 1920x1080 at 60000/1001 fps, 10.0 s, 1 audio track(s)
 
 Every time in the media front counts from the file's start, as ffmpeg's input times do: time 0 is the earliest start over the file's streams, `duration` runs from there to the end, and the times you pass to stills, `decode_video`, `decode_video_gpu`, the audio calls and export pieces, and the frame `pts` you get back, are on that clock. A file cut with its original timestamps kept (`-copyts`) therefore reads like any other. `start` gives the absolute time of time 0 in seconds, and `video_start` and each `AudioTrack`'s `start` give that stream's own first time when the reader knows it; an audio track that starts after time 0 reads as silence until its first sample.
 
+By default a frame from `decode_video` or `decode_video_gpu` has `pts` as the picture's number at the average frame rate, rounded, with `time_base` as one step of that rate. On a variable-rate file, such as a screen or phone recording, two pictures can get the same number. A player that places each picture by its own time asks for exact times: call `exact_times()` on the `Video` or `GpuVideo` before reading it. Every frame's `pts` is then in the video track's own ticks and its `time_base` is the track's (also the video's `time_base`), on the same clock as above, so `time_base.seconds(pts)` is when to show it. On a `VideoFrame` read them with `pts()` and `time_base()`.
+
+```rust
+let video = decode_video("recording.mkv".as_ref(), 60.0, None, &Prefs::default())?.exact_times();
+for frame in video {
+    let frame = frame?;
+    let at = frame.time_base.seconds(frame.pts);
+}
+```
+
 ## Routes
 
 Every decode and encode runs on one of two routes, `Route::Gpu` or `Route::Cpu`, both pito-codecs' own code; nothing calls ffmpeg. The order is the GPU first, then the CPU. `Prefs` holds the settings:
