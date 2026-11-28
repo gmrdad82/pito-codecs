@@ -10,7 +10,6 @@
     feature = "vp9"
 ))]
 
-#[allow(dead_code)]
 #[path = "../src/testref.rs"]
 mod testref;
 
