@@ -177,6 +177,36 @@ fn gif_canvas_over_the_cap() {
     refused("canvas too large", || pito_codecs::gif::decode(&file));
 }
 
+fn gif_of_huge_frames(frames: usize) -> Vec<u8> {
+    let mut file = b"GIF89a".to_vec();
+    file.extend_from_slice(&[0, 0x40, 0, 0x40, 0, 0, 0]);
+    file.extend_from_slice(&[0x21, 0xfe]);
+    for _ in 0..300 {
+        file.push(255);
+        file.extend_from_slice(&[b' '; 255]);
+    }
+    file.push(0);
+    for _ in 0..frames {
+        file.extend_from_slice(&[0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0]);
+    }
+    file.push(0x3b);
+    file
+}
+
+#[test]
+fn gif_animation_with_too_many_huge_frames() {
+    for frames in [5, 40] {
+        let file = gif_of_huge_frames(frames);
+        let says = format!("GIF: {frames} frames of 16384x16384 are more than 1073741824 pixels");
+        refused(&says, || pito_codecs::gif::decode(&file));
+    }
+    let mut cut = gif_of_huge_frames(5);
+    cut.truncate(cut.len() - 3);
+    refused("GIF: 5 frames of 16384x16384", || {
+        pito_codecs::gif::decode(&cut)
+    });
+}
+
 #[test]
 fn flac_metadata_block_longer_than_the_file() {
     for kind in [0u8, 3, 4] {
@@ -223,11 +253,14 @@ fn mp3_id3_tag_claiming_more_than_the_file() {
 
 #[test]
 fn ac3_frame_longer_than_its_packet() {
-    let packet = [0x0b, 0x77, 0, 0, 0x25, 0x40, 0xe1, 0];
+    let mut packet = [0u8; 16];
+    packet[..7].copy_from_slice(&[0x0b, 0x77, 0, 0, 0x25, 0x40, 0xe1]);
     let mut decoder = pito_codecs::ac3::Decoder::new(48_000, u16::MAX);
     assert_eq!(decoder.channels(), 8);
     let mut out = Vec::new();
-    assert!(bounded(SMALL, || decoder.decode_into(&packet, &mut out)).is_err());
+    refused("AC-3 frame of 2560 bytes in 16 remaining", || {
+        decoder.decode_into(&packet, &mut out)
+    });
     assert!(out.is_empty());
 }
 
@@ -285,7 +318,7 @@ fn vorbis_headers_claiming_huge_tables() {
 #[test]
 fn aac_frame_longer_than_its_data() {
     let file = [0xff, 0xf1, 0x4c, 0x83, 0xff, 0xff, 0xfc];
-    refused("", || pito_codecs::aac::split_adts(&file));
+    refused("no ADTS frames", || pito_codecs::aac::split_adts(&file));
 }
 
 #[test]
@@ -360,10 +393,8 @@ fn raw_pcm_track_with_absurd_channels_or_rate() {
         w.push(track, &packet).unwrap();
         let path = scratch(name);
         std::fs::write(&path, w.finish().unwrap().into_inner()).unwrap();
-        let err = media::audio_pcm(&path, 0, 48_000, false, &media::Prefs::default())
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains(says), "{err}");
+        let prefs = media::Prefs::default();
+        refused(says, || media::audio_pcm(&path, 0, 48_000, false, &prefs));
     }
 }
 

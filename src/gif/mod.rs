@@ -17,6 +17,11 @@ pub enum Error {
     NotGif,
     Truncated,
     Invalid(&'static str),
+    Animation {
+        frames: usize,
+        width: u32,
+        height: u32,
+    },
 }
 
 impl fmt::Display for Error {
@@ -25,6 +30,15 @@ impl fmt::Display for Error {
             Error::NotGif => f.write_str("not a GIF file"),
             Error::Truncated => f.write_str("truncated GIF"),
             Error::Invalid(s) => write!(f, "invalid GIF: {s}"),
+            Error::Animation {
+                frames,
+                width,
+                height,
+            } => write!(
+                f,
+                "GIF: {frames} frames of {width}x{height} are more than {} pixels",
+                crate::media::MAX_ANIMATION_PIXELS
+            ),
         }
     }
 }
@@ -33,7 +47,10 @@ impl std::error::Error for Error {}
 
 impl From<Error> for crate::media::Error {
     fn from(e: Error) -> Self {
-        crate::media::Error::Invalid(format!("gif: {e}"))
+        match e {
+            Error::Animation { .. } => crate::media::Error::Unsupported(e.to_string()),
+            _ => crate::media::Error::Invalid(format!("gif: {e}")),
+        }
     }
 }
 
