@@ -22,9 +22,9 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 
 ## How work goes
 
-- `main` is the trunk. Each piece of work gets its own branch (a plan's pieces are `dispatch/<id>-<slug>`) in its own git worktree, never in the main checkout. Commit signed and staged by name, then merge into `main` locally with a merge commit named `Merge <branch>: <what it does>`. Push only when asked.
+- `main` is the trunk. Each piece of work gets its own branch (a plan's pieces are `dispatch/<id>-<slug>`) in its own git worktree, never in the main checkout. Commit signed and staged by name, then merge into `main` locally with a merge commit named `Merge <branch>: <what it does>`. The merge does not push; a release does (Releases).
 - Work another repo needs is not written from here: it goes to that repo as a plan.
-- One next version: everything planned joins it, and nothing obsolete is built or released. Quick-check and commit as you go.
+- Quick-check and commit as you go.
 
 ## Critical rules
 
@@ -57,7 +57,15 @@ Each tool's `--help` (or the usage it prints on a wrong call) is the source of t
 
 ## Releases
 
-A release is `v<Cargo.toml version>`: a `CHANGELOG.md` section (`## vX.Y.Z — date`), the README's `--tag vX.Y.Z` pins matching the version (`tests/readme.rs`), `bin/docs-bundle`, a signed tag, and a GitHub Release carrying pcod for Linux x86-64, Windows x86-64 and macOS arm64 (signed and notarized on a Mac), the docs bundle and `SHA256SUMS`, then a post on the PITO MD Discord's #open-source (the release kit's `discord-post.sh --github`, its webhook through pkey as `discord-open-source`; `--dry-run` prints the message without posting, and a ledger stops a second post). The release script is not in git. A session cuts a release only when asked.
+A release is `v<Cargo.toml version>`: a `CHANGELOG.md` section (`## vX.Y.Z — date`), the README's `--tag vX.Y.Z` pins matching the version (`tests/readme.rs`), `bin/docs-bundle`, a signed tag, and a GitHub Release carrying pcod for Linux x86-64, Windows x86-64 and macOS arm64 (signed and notarized on a Mac), the docs bundle and `SHA256SUMS`, then a post on the PITO MD Discord's #open-source (the release kit's `discord-post.sh --github`, its webhook through pkey as `discord-open-source`; `--dry-run` prints the message without posting, and a ledger stops a second post). The release scripts are not in this repo's git.
+
+**How to cut one.** In order:
+
+1. On a work branch, set the version in `Cargo.toml` (`Cargo.lock` follows), add the `CHANGELOG.md` section and move the README pins. Run `bin/gate --fast`, commit, and merge into `main`.
+2. In the main checkout, on `main` with no uncommitted changes to tracked files, sign the tag on that commit (`git tag -s vX.Y.Z -m "pcod X.Y.Z"`), then push `main` and the tag.
+3. From the main checkout, run `.dev/bin/release` in the foreground until it exits. It works on the main checkout wherever it is called from, and does nothing unless `HEAD` carries `v<Cargo.toml version>`. It builds, signs and notarizes the macOS archive on the Mac from the tag's tree (`.dev/bin/release-mac`, over ssh), builds Linux and Windows here from the checkout, runs `bin/docs-bundle`, writes `SHA256SUMS`, creates the GitHub Release with the `CHANGELOG.md` section as its notes, posts to Discord and runs `.dev/bin/install`. `RELEASE_TAGLINE` replaces the post's tagline.
+
+It needs a signed-in `gh`, the Rust `x86_64-pc-windows-gnu` target with its linker and `zip`, an Apple Silicon Mac that answers over ssh (`PITO_MAC_HOST`, else the script's own config) with the Rust in `rust-version` or newer and Apple's signing tools, and pkey for the `apple.*` keys and `discord-open-source`. With no macOS archive it uploads nothing. A second run builds and uploads only the assets the GitHub Release lacks; with all of them there it only retries the Discord post and does not install, so run the local install then. A failed post is one line and does not fail the release. The Mac's logs are `tmp/mac-build.log` and `tmp/mac-verify.log`. There is nothing to deploy.
 
 **Local install.** After a release, or a build that will be used, update this machine's install with `.dev/bin/install`, run from the main checkout: it sits in that checkout's git-ignored `.dev` beside AGENTS.md, so a worktree lacks it (from a worktree, `"$(git rev-parse --git-common-dir)/../.dev/bin/install"`). It builds the main checkout's tree with `cargo build --release --locked --bin pcod`, so merge into `main` first; it replaces the binary behind `~/.local/bin/pcod` and runs `skills/install-skill.sh install` (that is `pcod skill install`) to write the user skill. pcod has no window app. The script has no `--help`: any argument but `--uninstall` runs the install. Never copy the binary by hand. Check with `pcod --version` and `pcod skill status`. Anyone without that script installs from the README's Install and first use, then runs `pcod skill install`.
 
@@ -78,4 +86,4 @@ A release is `v<Cargo.toml version>`: a `CHANGELOG.md` section (`## vX.Y.Z — d
 4. **A GPU route** → `src/gpu/<backend>`, headless, the VA-API size guard kept, a fallback or a report on failure; the GPU suite runs only when asked.
 5. **README, docs or a `bin/` script** → `bin/gate --fast` runs `readme` for the README and `no_ffmpeg` for `bin/`; `docs/site` has no test of its own.
 6. **A speed claim** → time it on a quiet machine against a baseline from the same run, then `bench`; never from a contended run.
-7. **A release** → only when asked: the Releases section. **A build he will use, or a release** → then the local install, same section.
+7. **A release** → the Releases section, in its order. **A build he will use, or a release** → then the local install, same section.
