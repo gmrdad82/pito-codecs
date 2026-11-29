@@ -538,6 +538,7 @@ impl Demux {
         match self {
             Demux::Mp4(r) => {
                 let t = mp4_track(r, track)?;
+                crate::media::check_size(t.width, t.height)?;
                 let codec = t.codec();
                 let extradata = t.extradata().unwrap_or_default();
                 let vpcc = match t.config() {
@@ -577,6 +578,7 @@ impl Demux {
             }
             Demux::Mkv(r) => {
                 let t = mkv_track(r, track)?;
+                crate::media::check_size(t.width, t.height)?;
                 let codec = t.codec();
                 let extradata = t.codec_private.clone();
                 let avc = match codec {

@@ -139,6 +139,7 @@ impl Probe {
 
     pub(crate) fn decodable(&self) -> Result<()> {
         self.known_video()?;
+        crate::media::check_size(self.width, self.height)?;
         if self.variant_native() {
             return Ok(());
         }

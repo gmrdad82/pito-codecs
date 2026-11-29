@@ -167,15 +167,8 @@ pub fn file(path: &Path) -> Result<Media, Fail> {
     Ok(media)
 }
 
-const MAX_PIXELS: u64 = 1 << 28;
-
-pub fn sized(width: u32, height: u32) -> Result<(), String> {
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err(format!(
-            "video: {width}x{height} is larger than {MAX_PIXELS} pixels"
-        ));
-    }
-    Ok(())
+pub fn sized(width: u32, height: u32) -> Result<(), media::Error> {
+    media::check_size(width, height)
 }
 
 fn gif(path: &Path) -> Result<Media, media::Error> {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use pito_codecs::filter::spectrum::{TEXT_HEIGHT, draw_text, text_width};
-use pito_codecs::media::{Prefs, Rgba, Seek, Stills, probe, scale};
+use pito_codecs::media::{MAX_PIXELS, Prefs, Rgba, Seek, Stills, probe, scale};
 use pito_codecs::{jpeg, png, webp};
 
 use super::convert::land;
@@ -12,7 +12,6 @@ use super::plan::{partial, same_file};
 use super::{Fail, about};
 
 pub const MAX_TILES: usize = 10_000;
-const MAX_PIXELS: u64 = 1 << 28;
 const LABEL_PAD: u32 = 4;
 const JPEG_QUALITY: u8 = 85;
 

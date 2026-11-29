@@ -278,7 +278,7 @@ fn sheet(stills: &[Rgba], g: &Grid, pad: u32) -> Result<Rgba, Fail> {
             .checked_add(pad.checked_mul(cells.checked_add(1)?)?)
     };
     let (w, h) = match (span(g.cols, cell_w), span(g.rows, cell_h)) {
-        (Some(w), Some(h)) if (w as u64) * (h as u64) <= 1 << 28 => (w, h),
+        (Some(w), Some(h)) if (w as u64) * (h as u64) <= media::MAX_PIXELS => (w, h),
         _ => return Err("the contact sheet would be larger than 268 megapixels".into()),
     };
     let mut out = Rgba::new(w, h);
