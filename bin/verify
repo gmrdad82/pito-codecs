@@ -65,7 +65,7 @@ if awk '/cover properties satisfied/ && $2 != $4 { found = 1 } END { exit !found
     fail "a proof never reached a case it must reach, so it proves less than it says; see $log"
 fi
 
-echo "verify ok: $want proofs passed in ${took}s"
+echo "verify ok: $want of $want proofs passed in ${took}s"
 head=$(git rev-parse HEAD)
 if [ -z "$(git status --porcelain -- "${covered[@]}" Cargo.toml Cargo.lock)" ]; then
     echo "$head" >"$record"
