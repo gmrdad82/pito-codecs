@@ -1,4 +1,5 @@
 mod boxes;
+mod caps;
 mod entry;
 mod reader;
 pub(crate) mod remux;
@@ -31,5 +32,7 @@ pub(crate) fn too_large(what: &str) -> Error {
 mod edges;
 #[cfg(test)]
 mod malformed;
+#[cfg(kani)]
+mod proofs;
 #[cfg(test)]
 mod tests;
