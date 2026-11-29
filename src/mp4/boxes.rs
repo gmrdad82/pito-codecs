@@ -185,7 +185,7 @@ pub(crate) struct RawBox<'a> {
 
 pub(crate) struct Boxes<'a> {
     data: &'a [u8],
-    pub(crate) pos: usize,
+    pos: usize,
     done: bool,
 }
 

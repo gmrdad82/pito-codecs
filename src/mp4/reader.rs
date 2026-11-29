@@ -1,16 +1,16 @@
 use crate::media::{Codec, Error, Packet, Result};
 use crate::mp4::boxes::{Cur, FourCc, boxes, find, parse_box_header};
-use crate::mp4::caps::{
-    MAX_HEADER_BOX, box_extent, header_box, pcm_chunks, range_size, stbl_samples, stz2_fits,
-    trun_samples,
-};
 use crate::mp4::entry::{CodecConfig, PcmConfig, SampleEntry, parse_sample_entry};
 use crate::mp4::source::ByteSource;
-use crate::mp4::truncated;
+use crate::mp4::{too_large, truncated};
 use std::collections::HashMap;
 use std::fs::File;
 use std::num::NonZeroU64;
 use std::path::Path;
+
+const MAX_SAMPLES: usize = 1 << 26;
+const MAX_EMPTY_SAMPLES: u64 = 1 << 16;
+const MAX_HEADER_BOX: u64 = 1 << 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Sample {
@@ -353,7 +353,13 @@ fn read_range<S: ByteSource + ?Sized>(
     size: u64,
     data: &mut Vec<u8>,
 ) -> Result<()> {
-    data.resize(range_size(len, offset, size)?, 0);
+    let end = offset
+        .checked_add(size)
+        .ok_or_else(|| truncated("sample"))?;
+    if end > len {
+        return Err(truncated("sample data"));
+    }
+    data.resize(size as usize, 0);
     src.read_at(offset, data)?;
     Ok(())
 }
@@ -469,9 +475,13 @@ fn open<S: ByteSource>(src: S) -> Result<Reader<S>> {
         src.read_at(offset, &mut hb[..n])?;
         let h = parse_box_header(&hb[..n])?;
         let size = h.size.unwrap_or(len - offset);
-        let (at, body_len) = box_extent(offset, len, &h);
+        let end = offset.saturating_add(size).min(len);
+        let at = offset + h.header_len;
+        let body_len = end.saturating_sub(at);
         let body = |max: u64| -> Result<Vec<u8>> {
-            header_box(body_len, max)?;
+            if body_len > max {
+                return Err(too_large("header box"));
+            }
             let mut data = Vec::new();
             read_range(&src, len, at, body_len, &mut data)?;
             Ok(data)
@@ -480,7 +490,9 @@ fn open<S: ByteSource>(src: S) -> Result<Reader<S>> {
             b"ftyp" if ftyp.is_none() => ftyp = Some(body(1 << 16)?),
             b"moov" if moov.is_none() && built.is_none() => moov = Some(body(MAX_HEADER_BOX)?),
             b"moof" => {
-                header_box(body_len, MAX_HEADER_BOX)?;
+                if body_len > MAX_HEADER_BOX {
+                    return Err(too_large("header box"));
+                }
                 any_moof = true;
                 if built.is_none()
                     && later.is_empty()
@@ -856,7 +868,11 @@ fn parse_stbl(
                     }
                     _ => return Err(Error::Invalid(format!("stz2 field size {field}"))),
                 };
-                stz2_fits(n, bits, c.remaining())?;
+                if n.checked_mul(bits)
+                    .is_none_or(|b| b.div_ceil(8) > c.remaining())
+                {
+                    return Err(truncated("stz2"));
+                }
                 let d = c.rest();
                 sizes = (0..n)
                     .map(|i| match bits {
@@ -934,8 +950,12 @@ fn parse_stbl(
                 frames * p.bytes_per_frame() as u64
             }
         };
-        let fit = pcm_chunks(chunks.len(), chunk_half, room)?;
-        let chunks = chunks.get(..fit).unwrap_or(&[]);
+        if chunks.len() > MAX_SAMPLES {
+            return Err(too_large("chunk count"));
+        }
+        let fit = usize::try_from(*room / chunk_half).unwrap_or(usize::MAX);
+        let chunks = chunks.get(..chunks.len().min(fit)).unwrap_or(&[]);
+        *room = room.saturating_sub((chunks.len() as u64).saturating_mul(chunk_half));
         samples.reserve(chunks.len());
         for (ci, &off) in chunks.iter().enumerate() {
             while stsc_i + 1 < stsc.len() && stsc[stsc_i + 1].0 as usize <= ci + 1 {
@@ -964,8 +984,27 @@ fn parse_stbl(
         }
     } else {
         let capacity = chunk_capacity(&stsc, chunks.len());
-        let sample_count =
-            stbl_samples(sample_count, capacity, const_size, &sizes, entry_half, room)?;
+        let mut sample_count = sample_count.min(usize::try_from(capacity).unwrap_or(usize::MAX));
+        if const_size != 0 {
+            let cost = const_size as u64 * 2;
+            let fit = usize::try_from(*room / cost).unwrap_or(usize::MAX);
+            sample_count = sample_count.min(fit);
+            *room = room.saturating_sub((sample_count as u64).saturating_mul(cost));
+        } else {
+            let mut fit = 0usize;
+            for &size in sizes.iter().take(sample_count) {
+                let cost = size as u64 * 2 + entry_half;
+                if cost > *room {
+                    break;
+                }
+                *room -= cost;
+                fit += 1;
+            }
+            sample_count = fit;
+        }
+        if sample_count > MAX_SAMPLES {
+            return Err(too_large("sample count"));
+        }
         samples.reserve(sample_count);
         let mut stss_i = 0usize;
         'chunks: for (ci, &off) in chunks.iter().enumerate() {
@@ -1078,8 +1117,23 @@ fn parse_moof(
                 .count()
                 * 4;
             let n = c.u32()? as usize;
-            let have = tracks[ti].samples.len();
-            trun_samples(&c, n, per, tf, def_size, have, file_len, room)?;
+            let total = (tracks[ti].samples.len() as u64).saturating_add(n as u64);
+            if per > 0 {
+                c.check_count(n, per)?;
+            } else if def_size == 0 && total > (file_len / 64).max(MAX_EMPTY_SAMPLES) {
+                return Err(too_large("trun sample count"));
+            }
+            let data = if tf & 0x200 == 0 { def_size as u64 } else { 0 };
+            let cost = (per as u64 + data)
+                .saturating_mul(2)
+                .saturating_mul(n as u64);
+            if cost > *room {
+                return Err(too_large("trun sample count"));
+            }
+            *room -= cost;
+            if tracks[ti].samples.len() + n > MAX_SAMPLES {
+                return Err(too_large("sample count"));
+            }
             if tf & 1 != 0 {
                 data_pos = base.wrapping_add_signed(c.i32()? as i64);
             }

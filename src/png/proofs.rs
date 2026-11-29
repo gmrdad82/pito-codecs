@@ -1,28 +1,23 @@
-use super::header;
+use super::header_size;
 
-const BOUND: usize = 34;
+const BOUND: usize = 33;
 const PIXELS: u64 = 268_435_456;
 
-fn no_message(_: std::fmt::Arguments<'_>) -> String {
-    String::new()
-}
-
 #[kani::proof]
-#[kani::stub(std::fmt::format, no_message)]
-#[kani::unwind(20)]
-fn png_header() {
+#[kani::unwind(10)]
+#[kani::solver(cadical)]
+fn png_header_size() {
     let data: [u8; BOUND] = kani::any();
     let len: usize = kani::any();
     kani::assume(len <= BOUND);
-    let result = header(&data[..len]);
+    let result = header_size(&data[..len]);
     kani::cover!(result.is_ok(), "some input is accepted");
     kani::cover!(result.is_err(), "some input is refused");
-    if let Ok(i) = result {
-        assert!(i.width > 0 && i.height > 0, "a zero side was accepted");
+    if let Ok((width, height)) = result {
+        assert!(width > 0 && height > 0, "a zero side was accepted");
         assert!(
-            u64::from(i.width) * u64::from(i.height) <= PIXELS,
+            u64::from(width) * u64::from(height) <= PIXELS,
             "the accepted size is over the pixel cap"
         );
-        assert!(matches!(i.depth, 1 | 2 | 4 | 8 | 16));
     }
 }

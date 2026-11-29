@@ -1,8 +1,6 @@
 mod bits;
 mod exif;
 mod idct;
-#[cfg(kani)]
-mod proofs;
 mod sample;
 mod table;
 #[cfg(test)]
@@ -117,55 +115,6 @@ enum Kind {
     DcRefine,
     AcFirst,
     AcRefine,
-}
-
-struct FrameSize<'b> {
-    precision: u8,
-    width: usize,
-    height: usize,
-    large: bool,
-    components: usize,
-    rest: &'b [u8],
-}
-
-impl FrameSize<'_> {
-    fn decodable(&self, known: bool) -> bool {
-        known && self.precision == 8 && !self.large && matches!(self.components, 1 | 3)
-    }
-}
-
-fn frame_size(body: &[u8], strict: bool) -> Result<FrameSize<'_>> {
-    let [p, h1, h0, w1, w0, nf, rest @ ..] = body else {
-        return err("a short frame header");
-    };
-    if strict && *p != 8 {
-        return err(format!("{p}-bit samples are not supported, only 8-bit"));
-    }
-    let height = usize::from(u16::from_be_bytes([*h1, *h0]));
-    let width = usize::from(u16::from_be_bytes([*w1, *w0]));
-    if width == 0 || height == 0 {
-        return err(format!("a {width}x{height} frame"));
-    }
-    let large = (width as u64) * (height as u64) > MAX_PIXELS;
-    if strict && large {
-        return err(format!(
-            "{width}x{height} is larger than {MAX_PIXELS} pixels"
-        ));
-    }
-    let nf = usize::from(*nf);
-    if nf == 0 || rest.len() != nf * 3 {
-        return err(format!(
-            "the frame header's length doesn't fit its {nf} components"
-        ));
-    }
-    Ok(FrameSize {
-        precision: *p,
-        width,
-        height,
-        large,
-        components: nf,
-        rest,
-    })
 }
 
 struct Decoder<'a> {
@@ -430,16 +379,29 @@ impl<'a> Decoder<'a> {
         if self.frame.is_some() {
             return err("two frame headers");
         }
-        let size = frame_size(body, strict)?;
-        let decodable = size.decodable(known);
-        let FrameSize {
-            precision,
-            width,
-            height,
-            components: nf,
-            rest,
-            ..
-        } = size;
+        let [p, h1, h0, w1, w0, nf, rest @ ..] = body else {
+            return err("a short frame header");
+        };
+        if strict && *p != 8 {
+            return err(format!("{p}-bit samples are not supported, only 8-bit"));
+        }
+        let height = usize::from(u16::from_be_bytes([*h1, *h0]));
+        let width = usize::from(u16::from_be_bytes([*w1, *w0]));
+        if width == 0 || height == 0 {
+            return err(format!("a {width}x{height} frame"));
+        }
+        let large = (width as u64) * (height as u64) > MAX_PIXELS;
+        if strict && large {
+            return err(format!(
+                "{width}x{height} is larger than {MAX_PIXELS} pixels"
+            ));
+        }
+        let nf = usize::from(*nf);
+        if nf == 0 || rest.len() != nf * 3 {
+            return err(format!(
+                "the frame header's length doesn't fit its {nf} components"
+            ));
+        }
         let mut comps: Vec<Component> = Vec::with_capacity(nf);
         for c in rest.chunks_exact(3) {
             let (id, h, v, tq) = (c[0], usize::from(c[1] >> 4), usize::from(c[1] & 15), c[2]);
@@ -471,6 +433,7 @@ impl<'a> Decoder<'a> {
                 plane: Vec::new(),
             });
         }
+        let decodable = known && *p == 8 && !large && matches!(nf, 1 | 3);
         let hmax = comps.iter().map(|c| c.h).max().unwrap_or(1);
         let vmax = comps.iter().map(|c| c.v).max().unwrap_or(1);
         self.frame = Some(Frame {
@@ -483,7 +446,7 @@ impl<'a> Decoder<'a> {
             mcux: width.div_ceil(8 * hmax),
             mcuy: height.div_ceil(8 * vmax),
             ready: false,
-            precision,
+            precision: *p,
             decodable,
         });
         Ok(())

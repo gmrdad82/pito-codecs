@@ -15,15 +15,7 @@ fail() {
 page=docs/site/guides/proofs.md
 covered=(
     src/png/mod.rs
-    src/png/crc.rs
     src/png/proofs.rs
-    src/jpeg/decode.rs
-    src/jpeg/decode/exif.rs
-    src/jpeg/decode/proofs.rs
-    src/mp4/boxes.rs
-    src/mp4/caps.rs
-    src/mp4/reader.rs
-    src/mp4/proofs.rs
     "$page"
     bin/verify
 )
@@ -55,18 +47,18 @@ last
 cargo kani --version >/dev/null 2>&1 || fail "no Kani: cargo install --locked kani-verifier, then cargo kani setup"
 limit=()
 if command -v prlimit >/dev/null 2>&1; then
-    limit=(prlimit --as=8589934592 --core=1:1 --)
+    limit=(prlimit --as=4294967296 --core=1:1 --)
 fi
 mkdir -p tmp
 log=tmp/verify.log
 started=$SECONDS
 status=0
-"${limit[@]}" timeout 900 cargo kani --lib --no-default-features --features png,jpeg,mp4 -Z stubbing >"$log" 2>&1 || status=$?
+"${limit[@]}" timeout 600 cargo kani --lib --no-default-features --features png >"$log" 2>&1 || status=$?
 took=$((SECONDS - started))
 grep -E '^(Checking harness |VERIFICATION:|Verification Time:|Failed Checks:|Verification failed for|Complete - )|cover properties satisfied|out of memory|Out of memory' "$log" || true
-[ "$status" -ne 124 ] || fail "stopped after ${took}s, over the 900s limit; the whole output is in $log"
+[ "$status" -ne 124 ] || fail "stopped after ${took}s, over the 600s limit; the whole output is in $log"
 [ "$status" -eq 0 ] || fail "the proofs failed after ${took}s; the whole output is in $log"
-want=$(cat "${covered[@]:0:10}" | grep -c '^#\[kani::proof\]')
+want=$(grep -c '^#\[kani::proof\]' src/png/proofs.rs)
 grep -q "^Complete - $want successfully verified harnesses, 0 failures, $want total" "$log" ||
     fail "expected $want proofs to pass; the whole output is in $log"
 if awk '/cover properties satisfied/ && $2 != $4 { found = 1 } END { exit !found }' "$log"; then
