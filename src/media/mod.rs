@@ -25,6 +25,17 @@ pub(crate) fn check_animation(format: &str, width: u32, height: u32, frames: usi
     Ok(())
 }
 
+pub const MAX_PIXELS: u64 = 1 << 28;
+
+pub fn check_size(width: u32, height: u32) -> Result<()> {
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(Error::Unsupported(format!(
+            "video: {width}x{height} is larger than {MAX_PIXELS} pixels"
+        )));
+    }
+    Ok(())
+}
+
 pub fn threads() -> usize {
     std::thread::available_parallelism()
         .map(|n| n.get())

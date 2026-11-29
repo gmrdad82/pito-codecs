@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.3.4 — 2026-11-29
+
+### Changed
+
+- The 268,435,456-pixel limit on a video's picture now lives in the library, so every app that links pito-codecs gets it, not only `pcod`. `media::decode_video`, `media::decode_video_gpu`, `media::first_frame`, `media::frames_at`, `media::Stills`, export and join refuse an MP4 or MKV whose video track claims a larger picture before any frame is allocated, on the CPU and the GPU routes alike: `video: 32768x32768 is larger than 268435456 pixels`. `media::check_size` and `media::MAX_PIXELS` are public, and `pcod` reports the library's refusal.
+
 ## v5.3.3 — 2026-11-29
 
 ### Changed

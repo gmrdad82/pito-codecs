@@ -516,3 +516,56 @@ fn mp3_vbr_tag_with_the_reserved_sample_rate() {
     frame[..4].copy_from_slice(&[0xff, 0xfb, 0xff, 0xf3]);
     assert_eq!(pito_codecs::mp3::vbr_tag(&frame), None);
 }
+
+fn claimed(name: &str, mp4: bool) -> std::path::PathBuf {
+    let (w, h) = (32_768u32, 32_768u32);
+    let tb = TimeBase::new(1, 1000);
+    let frame = [0x82, 0x49, 0x83, 0x42, 0];
+    let bytes = if mp4 {
+        let config = pito_codecs::mp4::VpcConfig::new((0, 8, 1), (1, false), (w, h), (10, 1));
+        let entry = pito_codecs::mp4::SampleEntry::vp9(config, w as u16, h as u16);
+        let mut out =
+            pito_codecs::mp4::Writer::new(Cursor::new(Vec::new()), Default::default()).unwrap();
+        let t = out
+            .add_track(pito_codecs::mp4::TrackConfig::new(entry, 1000))
+            .unwrap();
+        for i in 0..3 {
+            out.push_sample(t, &frame, i * 40, i * 40, 40, true)
+                .unwrap();
+        }
+        out.finish().unwrap().into_inner()
+    } else {
+        let mut out = pito_codecs::mkv::Writer::new(Cursor::new(Vec::new()), Default::default());
+        let t = out
+            .add_track(pito_codecs::mkv::TrackConfig::vp9(w, h, tb))
+            .unwrap();
+        for i in 0..3 {
+            out.push_sample(t, &frame, i * 40, Some(40), true).unwrap();
+        }
+        out.finish().unwrap().into_inner()
+    };
+    assert!(bytes.len() < 3 << 10, "{} bytes", bytes.len());
+    let path = scratch(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn the_library_refuses_a_container_claiming_an_absurd_picture() {
+    let says = "video: 32768x32768 is larger than 268435456 pixels";
+    let prefs = media::Prefs::default();
+    for (name, mp4) in [("claimed.mp4", true), ("claimed.mkv", false)] {
+        let path = claimed(name, mp4);
+        refused(says, || {
+            media::decode_video(&path, 0.0, None, &prefs).map(|_| ())
+        });
+        refused(says, || {
+            media::decode_video_gpu(&path, 0.0, None, &prefs).map(|_| ())
+        });
+        refused(says, || media::first_frame(&path, 360, &prefs).map(|_| ()));
+        refused(says, || {
+            media::frames_at(&path, &[0.0], 360, &prefs).map(|_| ())
+        });
+        refused(says, || media::Stills::open(&path, 360, &prefs).map(|_| ()));
+    }
+}
