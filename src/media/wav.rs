@@ -20,6 +20,8 @@ fn le32(b: &[u8], at: usize) -> Result<u32> {
         .ok_or_else(|| invalid("the file ends inside a chunk header"))
 }
 
+const MAX_CHANNELS: u16 = 64;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sample {
     Int,
@@ -83,6 +85,11 @@ fn format(body: &[u8]) -> Result<(Sample, u16, u32, u16)> {
     };
     if channels == 0 || rate == 0 {
         return Err(invalid(format!("{channels} channels at {rate} Hz")));
+    }
+    if channels > MAX_CHANNELS {
+        return Err(invalid(format!(
+            "{channels} channels is more than {MAX_CHANNELS}"
+        )));
     }
     if usize::from(align) != usize::from(channels) * usize::from(bits / 8) {
         return Err(invalid(format!(

@@ -11,6 +11,20 @@ mod wav_tests;
 pub use nal::length_prefixed_to_annexb;
 pub use types::*;
 
+#[cfg(any(feature = "webp", feature = "gif"))]
+pub(crate) const MAX_ANIMATION_PIXELS: u64 = 1 << 30;
+
+#[cfg(any(feature = "webp", feature = "gif"))]
+pub(crate) fn check_animation(format: &str, width: u32, height: u32, frames: usize) -> Result<()> {
+    let pixels = (u64::from(width) * u64::from(height)).saturating_mul(frames as u64);
+    if pixels > MAX_ANIMATION_PIXELS {
+        return Err(Error::Unsupported(format!(
+            "{format}: {frames} frames of {width}x{height} are more than {MAX_ANIMATION_PIXELS} pixels"
+        )));
+    }
+    Ok(())
+}
+
 pub fn threads() -> usize {
     std::thread::available_parallelism()
         .map(|n| n.get())

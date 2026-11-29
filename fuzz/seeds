@@ -108,6 +108,17 @@ chunk_table() {
   hex "$d" > "$2"
 }
 
+alac_seed() {
+  local cookie data
+  cookie=$(LC_ALL=C grep -abo alac "$1" | tail -n 1 | cut -d: -f1)
+  data=$(LC_ALL=C grep -abo mdat "$1" | head -n 1 | cut -d: -f1)
+  {
+    tail -c +$((cookie + 9)) "$1" | head -c 24
+    printf '\xff\xff'
+    tail -c +$((data + 5)) "$1" | head -c 16384
+  } > "$2" || true
+}
+
 mp4_seeds() {
   synth h264-aac.mp4 --audio sine:440
   synth h264-two-tracks.mov --audio sine:440,silence
@@ -166,6 +177,35 @@ case "$target" in
     convert "$dir/tone.mp4" tone.wav
     rm -f "$dir/tone.mp4"
     flat tests/refs/pcod/*.wav tests/refs/media/*.wav
+    ;;
+  webp)
+    synth clip.mp4
+    convert "$dir/clip.mp4" clip.webp
+    rm -f "$dir/clip.mp4"
+    flat tests/refs/webp/*.webp
+    ;;
+  gif)
+    synth clip.mp4
+    convert "$dir/clip.mp4" clip.gif
+    rm -f "$dir/clip.mp4"
+    flat tests/refs/gif/*.gif
+    ;;
+  av1)
+    flat tests/refs/av1/*.ivf
+    ;;
+  flac)
+    flat tests/fixtures/flac/*.flac
+    ;;
+  mp3)
+    flat tests/refs/media/*.mp3 tests/refs/mp3/*.mp3
+    ;;
+  ac3)
+    flat tests/refs/ac3/*.ac3 tests/refs/ac3/*.eac3 tests/refs/ac3/*.ec3
+    ;;
+  alac)
+    for f in tests/refs/alac/*.m4a; do
+      alac_seed "$f" "$dir/$(basename "$f" .m4a).bin"
+    done
     ;;
   loudness)
     printf '\x02\x80\xbb\x00' > "$dir/stereo-48k.bin"

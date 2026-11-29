@@ -489,6 +489,9 @@ pub fn decode(data: &[u8]) -> Result<Animation> {
     let mut d = Decoder::new(data)?;
     let mut frames = Vec::new();
     while let Some(f) = d.next_frame()? {
+        let (w, h) = (f.image.width, f.image.height);
+        crate::media::check_animation("GIF", w, h, frames.len() + 1)
+            .map_err(|_| Error::Invalid("the animation holds more than 1073741824 pixels"))?;
         let delay = f.delay_cs;
         frames.push((f.image.clone(), delay));
     }

@@ -1,5 +1,26 @@
 # Changelog
 
+## v5.3.2 — 2026-11-29
+
+### Changed
+
+A file whose header asks for an absurd amount of memory is now refused, or held to what the file really holds:
+
+- WebP takes at most 268,435,456 pixels (16384x16384), the same limit as PNG, JPEG and GIF, checked from the header before any picture is allocated, still or animated: `WebP: 16777216x16777216 is larger than 268435456 pixels`.
+- `webp::decode_animation` and `gif::decode`, which keep every frame in memory, refuse an animation of more than 1,073,741,824 pixels over all its frames. `webp::AnimDecoder` and `gif::Decoder` read one frame at a time and have no such limit.
+- FLAC refuses a metadata block longer than what is left of the file, before allocating it.
+- MP3 no longer sets memory aside for the frame count a VBR tag claims when the file is too short to hold it.
+- WAV takes at most 64 channels, the same limit as raw PCM inside MP4 and MKV.
+- `pcod` refuses to convert, join, compare or take a range of stills from a video whose picture, as its container states it or as it would be shown or written, is over 268,435,456 pixels: `video: 65535x65535 is larger than 268435456 pixels`.
+
+### Fixed
+
+- `mp3::vbr_tag` returns nothing for a frame header that is not valid, where one with the reserved sample rate made it panic.
+
+### Added
+
+- Fuzz targets for WebP, GIF, AV1, FLAC, MP3, AC-3 and ALAC, so every decoder has one.
+
 ## v5.3.1 — 2026-11-29
 
 ### Added

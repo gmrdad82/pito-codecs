@@ -21,8 +21,10 @@ pub struct Animation {
 }
 
 pub fn decode_animation(data: &[u8]) -> Result<Animation> {
-    let mut dec = AnimDecoder::new(data)?;
-    let info = dec.info;
+    let parsed = parse(data)?;
+    let info = parsed.info;
+    crate::media::check_animation("WebP", info.width, info.height, info.frames as usize)?;
+    let mut dec = AnimDecoder::from_parsed(parsed);
     let mut frames = Vec::with_capacity(info.frames as usize);
     while let Some(f) = dec.next_frame()? {
         frames.push(Frame {
