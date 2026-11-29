@@ -72,6 +72,12 @@ fn head<R: Read + Seek>(src: &mut R) -> Result<Head> {
         src.read_exact(&mut h).map_err(io)?;
         let kind = h[0] & 0x7f;
         let size = u32::from_be_bytes([0, h[1], h[2], h[3]]) as usize;
+        let left = len.saturating_sub(src.stream_position().map_err(io)?);
+        if size as u64 > left {
+            return Err(Error::Invalid(format!(
+                "FLAC: a metadata block of {size} bytes is larger than the {left} bytes left"
+            )));
+        }
         match kind {
             meta::STREAMINFO | meta::SEEKTABLE => {
                 let mut body = vec![0u8; size];

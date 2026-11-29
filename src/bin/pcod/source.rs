@@ -137,6 +137,7 @@ pub fn file(path: &Path) -> Result<Media, Fail> {
     if p.width == 0 || p.height == 0 {
         return Err(at(&"the video stream has no width and height"));
     }
+    sized(p.width, p.height).map_err(|e| at(&e))?;
     let look = media::video_look(path).ok();
     let audio = p.audio.first().map(|a| Sound {
         codec: a.codec.to_ascii_lowercase(),
@@ -145,7 +146,7 @@ pub fn file(path: &Path) -> Result<Media, Fail> {
         rate: a.rate,
         channels: a.channels,
     });
-    Ok(Media {
+    let media = Media {
         path: path.to_path_buf(),
         kind: Kind::File,
         width: p.width,
@@ -160,7 +161,21 @@ pub fn file(path: &Path) -> Result<Media, Fail> {
         rotation: p.rotation % 360,
         sar: look.map_or((1, 1), |l| l.sar),
         audio,
-    })
+    };
+    let (width, height) = media.display_size();
+    sized(width, height).map_err(|e| at(&e))?;
+    Ok(media)
+}
+
+const MAX_PIXELS: u64 = 1 << 28;
+
+pub fn sized(width: u32, height: u32) -> Result<(), String> {
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(format!(
+            "video: {width}x{height} is larger than {MAX_PIXELS} pixels"
+        ));
+    }
+    Ok(())
 }
 
 fn gif(path: &Path) -> Result<Media, media::Error> {

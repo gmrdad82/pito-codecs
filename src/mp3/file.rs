@@ -20,7 +20,7 @@ pub struct VbrTag {
 
 pub fn vbr_tag(frame: &[u8]) -> Option<VbrTag> {
     let h = Head::at(frame, 0)?;
-    if frame.len() < HDR_SIZE + 8 || h.layer() != 3 {
+    if frame.len() < HDR_SIZE + 8 || !h.valid() || h.layer() != 3 {
         return None;
     }
     let mut bs = Bits::new(&frame[HDR_SIZE..]);
@@ -145,10 +145,11 @@ pub fn decode_file(data: &[u8]) -> Result<AudioBuffer> {
         buf = &buf[size..];
     }
     let mut out = AudioBuffer::new(rate, channels as u16);
+    let expected = buf.len() / size.max(1) * head.frame_samples() * channels;
     out.samples.reserve(if detected > 0 {
-        detected
+        detected.min(expected.saturating_mul(2))
     } else {
-        buf.len() / size.max(1) * head.frame_samples() * channels
+        expected
     });
     let mut dec = Decoder::new();
     let mut pcm = vec![0f32; MAX_SAMPLES_PER_FRAME];

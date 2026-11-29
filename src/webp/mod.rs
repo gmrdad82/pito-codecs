@@ -182,6 +182,7 @@ pub(crate) fn parse(file: &[u8]) -> Result<Parsed<'_>> {
     match &first.id {
         b"VP8 " => {
             let (w, h) = vp8::info(first.data)?;
+            check_pixels(w, h)?;
             Ok(still(
                 Coded::Lossy {
                     data: first.data,
@@ -195,11 +196,23 @@ pub(crate) fn parse(file: &[u8]) -> Result<Parsed<'_>> {
         }
         b"VP8L" => {
             let (w, h, a) = lossless::header(first.data)?;
+            check_pixels(w, h)?;
             Ok(still(Coded::Lossless(first.data), w, h, a, true))
         }
         b"VP8X" => parse_extended(first.data, chunks),
         _ => Err(invalid("unknown first chunk")),
     }
+}
+
+const MAX_PIXELS: u64 = 1 << 28;
+
+fn check_pixels(width: u32, height: u32) -> Result<()> {
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(crate::media::Error::Unsupported(format!(
+            "WebP: {width}x{height} is larger than {MAX_PIXELS} pixels"
+        )));
+    }
+    Ok(())
 }
 
 fn still(coded: Coded<'_>, width: u32, height: u32, alpha: bool, lossless: bool) -> Parsed<'_> {
@@ -236,11 +249,7 @@ fn parse_extended<'a>(x: &[u8], chunks: Chunks<'a>) -> Result<Parsed<'a>> {
     let flags = x[0];
     let width = u24(&x[4..]) + 1;
     let height = u24(&x[7..]) + 1;
-    if width as u64 * height as u64 > 1 << 28 {
-        return Err(crate::media::Error::Unsupported(format!(
-            "webp: {width}x{height} canvas is over 268 megapixels"
-        )));
-    }
+    check_pixels(width, height)?;
     let animated = flags & 0x02 != 0;
     let mut info = Info {
         width,

@@ -683,16 +683,18 @@ fn range_size(media: &Media, range: &Range, height: u32) -> Result<(u32, u32), F
     if w == 0 || h == 0 {
         return Err(format!("the video's shape is {w}x{h}").into());
     }
-    match range.size {
-        Some(size) => Ok(size.resolve(w, h)?),
+    let (width, height) = match range.size {
+        Some(size) => size.resolve(w, h)?,
         None => {
             if height == 0 || height > 4320 {
                 return Err(format!("height {height} is outside 1 to 4320").into());
             }
             let width = (u64::from(w) * u64::from(height) / u64::from(h)).min(u64::from(u32::MAX));
-            Ok(((width as u32).max(2) & !1, height))
+            ((width as u32).max(2) & !1, height)
         }
-    }
+    };
+    super::source::sized(width, height)?;
+    Ok((width, height))
 }
 
 fn shrunk(media: &Media, (w, h): (u32, u32)) -> Option<u32> {
