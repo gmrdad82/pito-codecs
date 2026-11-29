@@ -61,7 +61,7 @@ A release is `v<Cargo.toml version>`: a `CHANGELOG.md` section (`## vX.Y.Z — d
 
 **How to cut one.** In order:
 
-1. On a work branch, set the version in `Cargo.toml` (`Cargo.lock` follows), add the `CHANGELOG.md` section and move the README pins. Run `bin/gate --fast`, commit, and merge into `main`.
+1. On a work branch, set the version in `Cargo.toml` (`Cargo.lock` follows), add the `CHANGELOG.md` section and move the README pins. Also move the two hand-kept version pins in `docs/site`, which the docs bundle ships and no test checks: the `pcod X.Y.Z:` line of the bare-`pcod` sample in `docs/site/guides/pcod.md` and the `tag = "vX.Y.Z"` of the `Cargo.toml` sample in `docs/site/guides/replacing-outside-crates.md`. Run `bin/gate --fast`, commit, and merge into `main`.
 2. In the main checkout, on `main` with no uncommitted changes to tracked files, sign the tag on that commit (`git tag -s vX.Y.Z -m "pcod X.Y.Z"`), then push `main` and the tag.
 3. From the main checkout, run `.dev/bin/release` in the foreground until it exits. It works on the main checkout wherever it is called from, and does nothing unless `HEAD` carries `v<Cargo.toml version>`. It builds, signs and notarizes the macOS archive on the Mac from the tag's tree (`.dev/bin/release-mac`, over ssh), builds Linux and Windows here from the checkout, runs `bin/docs-bundle`, writes `SHA256SUMS`, creates the GitHub Release with the `CHANGELOG.md` section as its notes, posts to Discord and runs `.dev/bin/install`. `RELEASE_TAGLINE` replaces the post's tagline.
 
