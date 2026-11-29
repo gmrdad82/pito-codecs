@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[ "$#" -eq 0 ] || {
+    echo "usage: bin/verify" >&2
+    exit 2
+}
+
+fail() {
+    echo "verify: $*" >&2
+    exit 1
+}
+
+page=docs/site/guides/proofs.md
+covered=(
+    src/png/mod.rs
+    src/png/proofs.rs
+    "$page"
+    bin/verify
+)
+for file in "${covered[@]}"; do
+    [ -f "$file" ] || fail "$file is covered but missing"
+done
+rule=$(grep -m1 '^For any input up to ' "$page") || fail "no rule in $page"
+record="$(git rev-parse --git-common-dir)/verify-proved"
+
+last() {
+    if [ ! -f "$record" ]; then
+        echo "last proved: never in this clone"
+        return
+    fi
+    local sha
+    sha=$(<"$record")
+    if git diff --quiet "$sha" -- "${covered[@]}" 2>/dev/null; then
+        echo "last proved: $sha (the covered files are unchanged since)"
+    else
+        echo "last proved: $sha (covered files have changed since)"
+    fi
+}
+
+echo "rule: $rule"
+echo "covers:"
+printf '  %s\n' "${covered[@]}"
+last
+
+cargo kani --version >/dev/null 2>&1 || fail "no Kani: cargo install --locked kani-verifier, then cargo kani setup"
+limit=()
+if command -v prlimit >/dev/null 2>&1; then
+    limit=(prlimit --as=4294967296 --core=1:1 --)
+fi
+mkdir -p tmp
+log=tmp/verify.log
+started=$SECONDS
+status=0
+"${limit[@]}" timeout 600 cargo kani --lib --no-default-features --features png >"$log" 2>&1 || status=$?
+took=$((SECONDS - started))
+grep -E '^(Checking harness |VERIFICATION:|Verification Time:|Failed Checks:|Verification failed for|Complete - )|cover properties satisfied|out of memory|Out of memory' "$log" || true
+[ "$status" -ne 124 ] || fail "stopped after ${took}s, over the 600s limit; the whole output is in $log"
+[ "$status" -eq 0 ] || fail "the proofs failed after ${took}s; the whole output is in $log"
+want=$(grep -c '^#\[kani::proof\]' src/png/proofs.rs)
+grep -q "^Complete - $want successfully verified harnesses, 0 failures, $want total" "$log" ||
+    fail "expected $want proofs to pass; the whole output is in $log"
+if awk '/cover properties satisfied/ && $2 != $4 { found = 1 } END { exit !found }' "$log"; then
+    fail "a proof never reached a case it must reach, so it proves less than it says; see $log"
+fi
+
+echo "verify ok: $want of $want proofs passed in ${took}s"
+head=$(git rev-parse HEAD)
+if [ -z "$(git status --porcelain -- "${covered[@]}" Cargo.toml Cargo.lock)" ]; then
+    echo "$head" >"$record"
+    last
+else
+    echo "proved: $head plus uncommitted changes, so no commit is recorded"
+    last
+fi

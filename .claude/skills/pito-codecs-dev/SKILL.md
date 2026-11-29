@@ -46,6 +46,7 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 | `cargo build --release --locked --bin pcod` | build pcod into `target/release/pcod` |
 | `pcod --help`, `pcod <command> --help` | the CLI's source of truth; bare `pcod` prints one line per command |
 | `bin/smoke [pcod]` | end to end on a built pcod: synth, probe, decode on both routes, encode, one-line failures |
+| `bin/verify` | the Kani proofs: prints the rule (`docs/site/guides/proofs.md`), the files it covers and the commit it last proved, then proves them under a 4 GiB limit; rerun it when a covered file changes. Needs Kani, a dev tool only: `cargo install --locked kani-verifier`, then `cargo kani setup` |
 | `bin/cov [--json]` | coverage with cargo-llvm-cov and nextest, into `tmp/cov.txt` or `tmp/cov.json` |
 | `bin/docs-bundle vX.Y.Z [out dir]` | the release docs: `docs/site`, a command reference from pcod's help, `cargo doc`, the changelog |
 | `cargo run --release --example bench -- --help` | the bench: `--quick`, `--only ID`, `--chart-docs <results.json> docs/charts` |
@@ -74,6 +75,7 @@ It needs a signed-in `gh`, the Rust `x86_64-pc-windows-gnu` target with its link
 - `bin/gate` uses the first `rustc` on `PATH`. A toolchain without the Windows, macOS or ARM std skips those clippy runs with a `skipping` line, so put the rustup toolchain first.
 - A change under `src/`, `examples/`, `tests/fixtures/`, `tests/refs/`, `Cargo.toml`, `Cargo.lock` or `bin/gate` makes `--fast` run every test: iterate with the single-file nextest line, then run the gate once. Nothing testable changed says `none run`; `GATE_BASE=<rev>` changes the base.
 - `bin/smoke` needs a built pcod and `tests/refs/pcod/smoke-hevc.mp4` matching its sha256 in `tests/refs/pcod/manifest.toml`.
+- Proof harnesses sit under `#[cfg(kani)]`, so builds, tests and the gate never compile them. A proved function returns a small error value, with no `format!`: string formatting is what makes the solver run out of time and memory.
 - `record_refs` refuses an area when this machine's tool prints another version than `TOOLS.toml` pins. Never hand-edit a reference or a manifest.
 - `docs/charts/*.json` come from `bench --chart-docs`; a contended machine reads 10 to 50% slow on CPU rows, so no regression claim or README number comes from one.
 - A variant the code cannot read (10-bit H.264, 4:2:2, interlaced H.264) is refused by name, never decoded wrong or silently; the `pcod` tests hold the list.
