@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.3.3 — 2026-11-29
+
+### Changed
+
+- `gif::decode` now refuses an animation of too many pixels over all its frames before it decodes any of them, and the refusal names the frame count and size, as WebP's does: `GIF: 5 frames of 16384x16384 are more than 1073741824 pixels`. It is the new `gif::Error::Animation`.
+
 ## v5.3.2 — 2026-11-29
 
 ### Changed

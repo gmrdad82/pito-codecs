@@ -485,13 +485,69 @@ fn decode_raw(raw: &mut Raw) {
     raw.decoded = LZW.with_borrow_mut(|l| l.decode(raw.min_code, &raw.data, &mut raw.indices));
 }
 
+fn after_sub_blocks(data: &[u8], mut pos: usize) -> Option<usize> {
+    loop {
+        let n = usize::from(*data.get(pos)?);
+        pos += 1 + n;
+        if n == 0 {
+            return Some(pos);
+        }
+    }
+}
+
+fn count_frames(data: &[u8], mut pos: usize) -> usize {
+    let mut frames = 0;
+    loop {
+        let next = match data.get(pos) {
+            Some(0x21) => after_sub_blocks(data, pos + 2),
+            Some(0x2C) => {
+                let Some(&packed) = data.get(pos + 9) else {
+                    return frames;
+                };
+                let palette = if packed & 0x80 != 0 { table(packed) } else { 0 };
+                let code = pos + 10 + palette;
+                if code >= data.len() {
+                    return frames;
+                }
+                frames += 1;
+                after_sub_blocks(data, code + 1)
+            }
+            _ => None,
+        };
+        let Some(next) = next else {
+            return frames;
+        };
+        pos = next;
+    }
+}
+
+fn check_whole_animation(data: &[u8]) -> Result<()> {
+    if data.len() < 13 || !(data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a")) {
+        return Ok(());
+    }
+    let width = u32::from(u16::from_le_bytes([data[6], data[7]]));
+    let height = u32::from(u16::from_le_bytes([data[8], data[9]]));
+    if width as usize * height as usize > MAX_PIXELS {
+        return Ok(());
+    }
+    let global = if data[10] & 0x80 != 0 {
+        table(data[10])
+    } else {
+        0
+    };
+    let frames = count_frames(data, 13 + global);
+    crate::media::check_animation("GIF", width, height, frames).map_err(|_| Error::Animation {
+        frames,
+        width,
+        height,
+    })
+}
+
 pub fn decode(data: &[u8]) -> Result<Animation> {
+    check_whole_animation(data)?;
     let mut d = Decoder::new(data)?;
     let mut frames = Vec::new();
     while let Some(f) = d.next_frame()? {
-        let (w, h) = (f.image.width, f.image.height);
-        crate::media::check_animation("GIF", w, h, frames.len() + 1)
-            .map_err(|_| Error::Invalid("the animation holds more than 1073741824 pixels"))?;
         let delay = f.delay_cs;
         frames.push((f.image.clone(), delay));
     }
