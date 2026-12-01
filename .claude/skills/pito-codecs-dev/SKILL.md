@@ -28,7 +28,7 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 
 ## Critical rules
 
-- **Quick check only while working.** Format, lint, and run the tests of what changed (`bin/gate --fast`). No full suite, GPU or heavy tests, re-recorded references or bench unless asked.
+- **Quick check only while working.** Format, lint, and run the tests of what changed (`bin/gate --fast`). No full suite, GPU or heavy tests, re-recorded references or bench unless asked; a release runs the full suite, the GPU suite and the proofs (Release steps).
 - **No ffmpeg or ffprobe.** `tests/no_ffmpeg.rs` fails when a test, example or source spawns either, or when `bin/`, `render/`, `fuzz/` or `examples/record_refs*` names one. Only `bench --record-ffmpeg` runs ffmpeg, by hand. References come from the tools in `tests/refs/TOOLS.toml`.
 - **Never panic, always one line.** Library code does not panic on bad input or a failing driver, and `Drop` never panics. Examples, benches and binaries return a `Result` through `examples/support/fail.rs` or pcod's own main: one line `<bin>: <what failed and why>`, exit 1.
 - **VA-API refuses pictures below 352x240** (`large_enough` in `src/gpu/vaapi/mod.rs`): smaller ones faulted the GPU. GPU tests stay at 352x240 or larger, run headless with no window, and skip cleanly with no device. A route that fails falls back or reports.
@@ -60,15 +60,25 @@ Each tool's `--help` (or the usage it prints on a wrong call) is the source of t
 
 A release is `v<Cargo.toml version>`: a `CHANGELOG.md` section (`## vX.Y.Z — date`), the README's `--tag vX.Y.Z` pins matching the version (`tests/readme.rs`), `bin/docs-bundle`, a signed tag, and a GitHub Release carrying pcod for Linux x86-64, Windows x86-64 and macOS arm64 (signed and notarized on a Mac), the docs bundle and `SHA256SUMS`, then a post on the PITO MD Discord's #open-source (the release kit's `discord-post.sh --github`, its webhook through pkey as `discord-open-source`; `--dry-run` prints the message without posting, and a ledger stops a second post). The release scripts are not in this repo's git.
 
-**How to cut one.** In order:
-
-1. On a work branch, set the version in `Cargo.toml` (`Cargo.lock` follows), add the `CHANGELOG.md` section and move the README pins. Also move the two hand-kept version pins in `docs/site`, which the docs bundle ships and no test checks: the `pcod X.Y.Z:` line of the bare-`pcod` sample in `docs/site/guides/pcod.md` and the `tag = "vX.Y.Z"` of the `Cargo.toml` sample in `docs/site/guides/replacing-outside-crates.md`. Run `bin/gate --fast`, commit, and merge into `main`.
-2. In the main checkout, on `main` with no uncommitted changes to tracked files, sign the tag on that commit (`git tag -s vX.Y.Z -m "pcod X.Y.Z"`), then push `main` and the tag.
-3. From the main checkout, run `.dev/bin/release` in the foreground until it exits. It works on the main checkout wherever it is called from, and does nothing unless `HEAD` carries `v<Cargo.toml version>`. It builds, signs and notarizes the macOS archive on the Mac from the tag's tree (`.dev/bin/release-mac`, over ssh), builds Linux and Windows here from the checkout, runs `bin/docs-bundle`, writes `SHA256SUMS`, creates the GitHub Release with the `CHANGELOG.md` section as its notes, posts to Discord and runs `.dev/bin/install`. `RELEASE_TAGLINE` replaces the post's tagline.
+**How to cut one:** the Release steps below, in their order.
 
 It needs a signed-in `gh`, the Rust `x86_64-pc-windows-gnu` target with its linker and `zip`, an Apple Silicon Mac that answers over ssh (`PITO_MAC_HOST`, else the script's own config) with the Rust in `rust-version` or newer and Apple's signing tools, and pkey for the `apple.*` keys and `discord-open-source`. With no macOS archive it uploads nothing. A second run builds and uploads only the assets the GitHub Release lacks; with all of them there it only retries the Discord post and does not install, so run the local install then. A failed post is one line and does not fail the release. The Mac's logs are `tmp/mac-build.log` and `tmp/mac-verify.log`. There is nothing to deploy.
 
 **Local install.** After a release, or a build that will be used, update this machine's install with `.dev/bin/install`, run from the main checkout: it sits in that checkout's git-ignored `.dev` beside AGENTS.md, so a worktree lacks it (from a worktree, `"$(git rev-parse --git-common-dir)/../.dev/bin/install"`). It builds the main checkout's tree with `cargo build --release --locked --bin pcod`, so merge into `main` first; it replaces the binary behind `~/.local/bin/pcod` and runs `skills/install-skill.sh install` (that is `pcod skill install`) to write the user skill. pcod has no window app. The script has no `--help`: any argument but `--uninstall` runs the install. Never copy the binary by hand. Check with `pcod --version` and `pcod skill status`. Anyone without that script installs from the README's Install and first use, then runs `pcod skill install`.
+
+## Release steps
+
+Run from the main checkout, on `main`, each step in the foreground until it exits. A long step runs under `setsid --wait` with its output and exit code in `tmp/release/`, for example `mkdir -p tmp/release`, then `setsid --wait bin/gate >tmp/release/gate.log 2>&1; echo $? >tmp/release/gate.exit`. A step that fails is fixed at its cause on `main` (a signed commit, staged by name) and the steps run again from the first; a test, proof or reference is never loosened, skipped or re-recorded to make it pass.
+
+1. **Full test suite and lint:** `bin/gate` under `setsid --wait`: fmt, clippy with warnings denied on every feature subset and installed target, every test with ffmpeg and ffprobe stubbed off `PATH`, then `cargo build --release`. Put the rustup toolchain first on `PATH` so no clippy target is skipped.
+2. **The rest of the full check:** `.dev/bin/gate-full` under `setsid --wait`: doc tests, `bin/smoke`, the README charts against `.dev/bench/baseline.json`, this machine's VA-API GPU suite (`gpu::`, `media`, `gpu_malformed`) and the fuzz smoke (cargo-fuzz on nightly, `FUZZ_SECONDS` per target, 60 by default).
+3. **Proofs:** `bin/verify` (Kani, 4 GiB and 600 s caps).
+4. **Version and changelog, one commit:** set `version` in `Cargo.toml` to the next X.Y.Z (Z by default), add `## vX.Y.Z — YYYY-MM-DD` at the top of `CHANGELOG.md` with what changed since the previous tag (`git log v<previous>..HEAD`), move the README's `--tag vX.Y.Z` pins, the `pcod X.Y.Z:` line in `docs/site/guides/pcod.md` and the `tag = "vX.Y.Z"` in `docs/site/guides/replacing-outside-crates.md`; run `cargo nextest run --cargo-profile ci --all-targets -E 'binary(readme)'` (it also moves `Cargo.lock`), then commit `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `README.md` and the two guides, signed and staged by name.
+5. **Signed tag:** `git tag -s vX.Y.Z -m "pcod X.Y.Z"` on that commit.
+6. **Push:** `git push origin main vX.Y.Z`.
+7. **Release and upload:** `.dev/bin/release` under `setsid --wait`: the macOS archive built, signed and notarized on the Mac, Linux and Windows built here, `bin/docs-bundle`, `SHA256SUMS`, the GitHub Release with the `CHANGELOG.md` section as its notes, the Discord post (keys through pkey), then `.dev/bin/install`. A rerun uploads only the assets the Release lacks.
+8. **Install here:** `.dev/bin/install`, when step 7's run did not reach it (a rerun that found every asset up only retries the post).
+9. **Read the live result back:** `gh release view vX.Y.Z --json assets -q '.assets[].name'` lists `pcod-vX.Y.Z-linux-x86_64.tar.gz`, `pcod-vX.Y.Z-windows-x86_64.zip`, `pcod-vX.Y.Z-macos-arm64.tar.gz`, `docs-vX.Y.Z.tar.gz` and `SHA256SUMS`; `pcod --version` says `pcod X.Y.Z`; `pcod skill status` reports the skill current.
 
 ## Known pitfalls
 
@@ -85,7 +95,7 @@ It needs a signed-in `gh`, the Rust `x86_64-pc-windows-gnu` target with its link
 1. **A codec, container or filter in `src/`** → edit it with its tests beside it or in `tests/<area>.rs`, compare against `tests/refs`, iterate with the single-file nextest line, then `bin/gate --fast`.
 2. **A new format or feature** → its own feature in `Cargo.toml` (in `default`, and in `cli` when pcod uses it), its tests and references, its `NOTICE` and `INSPIRATION.md` entries, a `CHANGELOG.md` line.
 3. **A pcod command, flag or message** → `src/bin/pcod/`, then `skills/pcod/`, `docs/site/` and the README where they name it, then `binary(skill)` and the `pcod` tests.
-4. **A GPU route** → `src/gpu/<backend>`, headless, the VA-API size guard kept, a fallback or a report on failure; the GPU suite runs only when asked.
+4. **A GPU route** → `src/gpu/<backend>`, headless, the VA-API size guard kept, a fallback or a report on failure; the GPU suite runs only when asked, and at a release.
 5. **README, docs or a `bin/` script** → `bin/gate --fast` runs `readme` for the README and `no_ffmpeg` for `bin/`; `docs/site` has no test of its own.
 6. **A speed claim** → time it on a quiet machine against a baseline from the same run, then `bench`; never from a contended run.
-7. **A release** → the Releases section, in its order. **A build he will use, or a release** → then the local install, same section.
+7. **A release** → the Release steps, in their order. **A build that will be used** → the local install (Releases).
