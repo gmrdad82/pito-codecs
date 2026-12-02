@@ -5,6 +5,15 @@ description: "Develop pito-codecs itself: its Rust codecs, containers, filters a
 
 # pito-codecs-dev
 
+## Checks: light while working, everything at release
+
+This supersedes every other line in this skill about tests, gates, goldens or proofs.
+
+- Write the whole change first. Never build or test after each edit or tool call: Rust builds are slow and a test per step wastes them.
+- Then build once, run only the tests of what changed (the test being fixed and the tests of the files touched), fix what failed in one batch, and run the quick check once before merging.
+- The full suite, GPU suites, proofs (bin/verify, Kani, TLA+), goldens and media re-renders run once, in the release steps, never while working or at merge.
+- Stills, clips and looks render from an optimized build, never a debug one.
+
 pito-codecs is one Cargo package (MIT, edition 2024, Rust 1.97 or newer): pure-Rust video, audio and image codecs, containers, filters and GPU routes, a media front for apps, and `pcod`, its command line. Speed is the goal and bit-exact decode is the floor. This skill is for the sessions that change the repo; using pcod is `skills/pcod`.
 
 AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktree lacks them: read them from the repository's main checkout first. Open work is cards on the shared Open Source board (space pito, project "Open Source"), each titled `[pito-codecs] what it is`, no labels: read them with `p99 cards --space pito --project "Open Source" --json` and keep only titles starting `[pito-codecs]`; file one with `p99 card new --space pito --project "Open Source" --title "[pito-codecs] …" --agent`. This page adds the how-to and does not repeat them.
