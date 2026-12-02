@@ -9,8 +9,8 @@ description: "Develop pito-codecs itself: its Rust codecs, containers, filters a
 
 This supersedes every other line in this skill about tests, gates, goldens or proofs.
 
-- Write the whole change first. Never build or test after each edit or tool call: Rust builds are slow and a test per step wastes them.
-- Then build once, run only the tests of what changed (the test being fixed and the tests of the files touched), fix what failed in one batch, and run the quick check once before merging.
+- Write in big chunks: a whole module or a whole shader at a time. Between chunks, only format and check that it compiles; never run tests or renders after each edit or tool call: Rust builds are slow and a test per step wastes them.
+- At the end, run the tests of what changed and the tests that prove each ask was delivered, fix what failed in one batch, and run the quick check once before merging.
 - The full suite, GPU suites, proofs (bin/verify, Kani, TLA+), goldens and media re-renders run once, in the release steps, never while working or at merge.
 - Stills, clips and looks render from an optimized build, never a debug one.
 
