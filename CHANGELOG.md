@@ -1,5 +1,13 @@
 # Changelog
 
+## v5.3.5 — 2026-12-02
+
+### Changed
+
+- The README measures the export with captions through Splicer's own export, with the load noted beside the numbers.
+- Kani now proves that the PNG header size check refuses over its cap, and `bin/verify` runs the proof.
+- `bin/smoke` expects a bare `pcod` to list its commands and exit 0.
+
 ## v5.3.4 — 2026-11-29
 
 ### Changed
