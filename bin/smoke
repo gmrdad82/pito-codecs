@@ -58,9 +58,7 @@ for file in "$dir/bad.mp4" "$dir/missing.mp4"; do
     [ "$status" -eq 1 ] && [ "$(wc -l < "$dir/err.txt")" -eq 1 ] || fail "pcod decode $file did not fail with one line and exit 1"
 done
 
-status=0
-"$pcod" > /dev/null 2> "$dir/err.txt" || status=$?
-[ "$status" -eq 2 ] || fail "a bare pcod exited $status, not 2"
-grep -Eq "^error: the following required arguments were not provided:" "$dir/err.txt" || fail "a bare pcod did not print clap's error"
+"$pcod" > "$dir/out.txt" 2> "$dir/err.txt" || fail "a bare pcod did not exit 0"
+grep -q "^  pcod probe " "$dir/out.txt" || fail "a bare pcod did not list its commands"
 
 echo "smoke ok"
