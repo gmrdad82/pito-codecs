@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.3.6 — 2026-12-05
+
+### Changed
+
+- On AMD's radeonsi VA-API driver, VP9 decodes on the CPU when the route is left to pito-codecs, since it reads faster there; the pick says why. Asking for the GPU by name still decodes on the card, and other codecs and drivers keep the GPU first.
+
 ## v5.3.5 — 2026-12-02
 
 ### Changed
