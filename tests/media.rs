@@ -1297,8 +1297,12 @@ fn matroska_and_webm_play_through_the_media_front() {
                 && d == pito_codecs::gpu::Direction::Decode
                 && b == pito_codecs::gpu::Backend::VaApi
         });
+        let named_gpu = Prefs {
+            decode: Choice::Gpu,
+            ..Prefs::default()
+        };
         let mut firsts = Vec::new();
-        for (prefs, on_gpu) in [(Prefs::default(), gpu), (cpu.clone(), false)] {
+        for (prefs, on_gpu) in [(named_gpu, gpu), (cpu.clone(), false)] {
             let video = decode_video_gpu(&path, 1.0, None, &prefs).unwrap();
             let mut n = 0;
             for f in video {

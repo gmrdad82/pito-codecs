@@ -35,6 +35,7 @@ impl Default for Prefs {
 }
 
 const CPU_PICKED: &str = "the settings pick the CPU";
+const VP9_RADEONSI: &str = "VP9 reads faster on the CPU with radeonsi";
 
 fn reaches_gpu(choice: &Choice) -> bool {
     !matches!(choice, Choice::Cpu)
@@ -45,6 +46,7 @@ pub struct Caps {
     pub gpu: Vec<(Codec, Direction)>,
     pub gpu_missing: Option<String>,
     pub cpu: Vec<(Codec, Direction)>,
+    pub gpu_driver: Option<String>,
 }
 
 impl Caps {
@@ -61,16 +63,26 @@ impl Caps {
     }
 
     fn probing(gpu: bool) -> Self {
-        let (gpu, gpu_missing) = if gpu {
-            native::gpu()
+        let (gpu, gpu_missing, gpu_driver) = if gpu {
+            let (found, missing) = native::gpu();
+            (found, missing, native::driver())
         } else {
-            (Vec::new(), Some(CPU_PICKED.to_string()))
+            (Vec::new(), Some(CPU_PICKED.to_string()), None)
         };
         Caps {
             gpu,
             gpu_missing,
             cpu: native::cpu(),
+            gpu_driver,
         }
+    }
+
+    fn reads_slower_on_the_gpu(&self, codec: Codec) -> Option<&'static str> {
+        let radeonsi = self
+            .gpu_driver
+            .as_deref()
+            .is_some_and(|d| d.contains("radeonsi"));
+        (radeonsi && codec == Codec::Vp9).then_some(VP9_RADEONSI)
     }
 
     fn has(&self, route: Route, codec: Codec, dir: Direction) -> bool {
@@ -117,12 +129,21 @@ impl Picked {
 }
 
 pub fn pick_decode(codec: Codec, prefs: &Prefs, caps: &Caps) -> Result<Picked> {
-    let order: &[Route] = match &prefs.decode {
-        Choice::Auto | Choice::Gpu => &[Route::Gpu, Route::Cpu],
-        Choice::Cpu => &[Route::Cpu],
+    let slower = match &prefs.decode {
+        Choice::Auto => caps.reads_slower_on_the_gpu(codec),
+        Choice::Gpu | Choice::Cpu => None,
+    };
+    let order: &[Route] = match (&prefs.decode, slower) {
+        (Choice::Auto, Some(_)) => &[Route::Cpu, Route::Gpu],
+        (Choice::Auto | Choice::Gpu, _) => &[Route::Gpu, Route::Cpu],
+        (Choice::Cpu, _) => &[Route::Cpu],
     };
     let tries = order.iter().map(|&r| (r, codec)).collect();
-    pick(codec, Direction::Decode, tries, caps)
+    let mut picked = pick(codec, Direction::Decode, tries, caps)?;
+    if let (Some(why), Route::Cpu) = (slower, picked.route) {
+        picked.reasons.insert(0, why.to_string());
+    }
+    Ok(picked)
 }
 
 pub fn pick_encode(codec: Codec, prefs: &Prefs, caps: &Caps) -> Result<Picked> {
@@ -203,6 +224,79 @@ mod tests {
             gpu: gpu.to_vec(),
             gpu_missing: None,
             cpu: cpu.to_vec(),
+            gpu_driver: None,
+        }
+    }
+
+    fn on(driver: &str, gpu: &[(Codec, Direction)], cpu: &[(Codec, Direction)]) -> Caps {
+        Caps {
+            gpu_driver: Some(driver.to_string()),
+            ..caps(gpu, cpu)
+        }
+    }
+
+    const RADEONSI: &str = "Mesa Gallium driver 25.2.0 for AMD Radeon RX 7900 XTX (radeonsi, navi31, LLVM 20.1.8, DRM 3.64)";
+    const IHD: &str = "Intel iHD driver for Intel(R) Gen Graphics - 25.2.0";
+
+    fn every(codecs: &[Codec]) -> Vec<(Codec, Direction)> {
+        codecs.iter().map(|&c| (c, Direction::Decode)).collect()
+    }
+
+    #[test]
+    fn vp9_on_radeonsi_reads_on_the_cpu_when_auto_and_says_why() {
+        let both = every(&[Codec::Vp9, Codec::H264]);
+        let amd = on(RADEONSI, &both, &both);
+        let p = pick_decode(Codec::Vp9, &Prefs::default(), &amd).unwrap();
+        assert_eq!((p.route, p.codec), (Route::Cpu, Codec::Vp9));
+        assert_eq!(p.reasons, ["VP9 reads faster on the CPU with radeonsi"]);
+        assert_eq!(
+            p.said(),
+            "VP9 CPU (VP9 reads faster on the CPU with radeonsi)"
+        );
+    }
+
+    #[test]
+    fn vp9_on_radeonsi_named_gpu_still_reads_on_the_gpu() {
+        let both = every(&[Codec::Vp9]);
+        let gpu = Prefs {
+            decode: Choice::Gpu,
+            ..Prefs::default()
+        };
+        let p = pick_decode(Codec::Vp9, &gpu, &on(RADEONSI, &both, &both)).unwrap();
+        assert_eq!((p.route, p.reasons.len()), (Route::Gpu, 0));
+
+        let cpu = Prefs {
+            decode: Choice::Cpu,
+            ..Prefs::default()
+        };
+        let p = pick_decode(Codec::Vp9, &cpu, &on(RADEONSI, &both, &both)).unwrap();
+        assert_eq!((p.route, p.reasons.len()), (Route::Cpu, 0));
+    }
+
+    #[test]
+    fn vp9_on_radeonsi_without_a_cpu_decoder_falls_back_to_the_gpu() {
+        let gpu = every(&[Codec::Vp9]);
+        let p = pick_decode(Codec::Vp9, &Prefs::default(), &on(RADEONSI, &gpu, &[])).unwrap();
+        assert_eq!(p.route, Route::Gpu);
+        assert_eq!(p.reasons, ["no CPU VP9 decoder in this build"]);
+    }
+
+    #[test]
+    fn vp9_on_another_driver_reads_on_the_gpu() {
+        let both = every(&[Codec::Vp9]);
+        for caps in [on(IHD, &both, &both), caps(&both, &both)] {
+            let p = pick_decode(Codec::Vp9, &Prefs::default(), &caps).unwrap();
+            assert_eq!((p.route, p.reasons.len()), (Route::Gpu, 0));
+        }
+    }
+
+    #[test]
+    fn other_codecs_on_radeonsi_read_on_the_gpu() {
+        let all = every(&[Codec::H264, Codec::Hevc, Codec::Av1]);
+        let amd = on(RADEONSI, &all, &all);
+        for codec in [Codec::H264, Codec::Hevc, Codec::Av1] {
+            let p = pick_decode(codec, &Prefs::default(), &amd).unwrap();
+            assert_eq!((p.route, p.reasons.len()), (Route::Gpu, 0), "{codec}");
         }
     }
 

@@ -49,6 +49,19 @@ pub fn gpu() -> (Vec<(Codec, Direction)>, Option<String>) {
     (Vec::new(), Some(NO_GPU.to_string()))
 }
 
+#[cfg(all(feature = "gpu", target_os = "linux"))]
+pub fn driver() -> Option<String> {
+    static DRIVER: OnceLock<Option<String>> = OnceLock::new();
+    DRIVER
+        .get_or_init(|| crate::gpu::driver(crate::gpu::Backend::VaApi).ok())
+        .clone()
+}
+
+#[cfg(not(all(feature = "gpu", target_os = "linux")))]
+pub fn driver() -> Option<String> {
+    None
+}
+
 pub fn cpu() -> Vec<(Codec, Direction)> {
     let mut caps = vec![
         (Codec::H264, Direction::Decode),
