@@ -23,6 +23,7 @@ pcod encode clip.mp4 out-hevc.mp4 --codec hevc
 - HEVC encodes on the GPU only. With no GPU HEVC encoder, `encode` and `frames` write H.264 instead, on the GPU and then the CPU, and a `note` says why: `--codec hevc --route cpu` writes H.264.
 - For a file with a quality choice, use convert: `pcod in.mp4 out.mp4 --profile fast` is H.264 on the GPU ([`convert.md`](convert.md)).
 - `stills`, `filmstrip` and `frames` take `--route cpu` too.
+- On AMD's radeonsi VA-API driver VP9 reads faster on the CPU, so convert, stills and the other commands that pick the route themselves decode VP9 there on the CPU. `decode --route gpu` still decodes it on the card.
 
 ## The 352x240 floor
 
