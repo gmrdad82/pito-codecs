@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.3.7 — 2026-12-06
+
+### Changed
+
+- The fuzz workspace's lockfile names the current crate version.
+
 ## v5.3.6 — 2026-12-05
 
 ### Changed
