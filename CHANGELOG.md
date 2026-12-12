@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.3.8 — 2026-12-12
+
+### Changed
+
+- The PNG header reader refuses a bad header directly, with the same checks and messages.
+
 ## v5.3.7 — 2026-12-06
 
 ### Changed
