@@ -76,62 +76,27 @@ fn be32(b: &[u8], at: usize) -> Result<u32> {
         .ok_or_else(|| invalid("the file ends inside a chunk header"))
 }
 
-enum Refusal {
-    Signature,
-    Short,
-    FirstChunk,
-    CutHeader,
-    Colour(u8),
-    Zero,
-    TooLarge(u32, u32),
-}
-
-impl From<Refusal> for Error {
-    fn from(refusal: Refusal) -> Self {
-        match refusal {
-            Refusal::Signature => invalid("not a PNG file"),
-            Refusal::Short => invalid("the file ends inside a chunk header"),
-            Refusal::FirstChunk => invalid("the first chunk is not a 13-byte IHDR"),
-            Refusal::CutHeader => invalid("the file ends inside IHDR"),
-            Refusal::Colour(n) => invalid(format!("unknown colour type {n}")),
-            Refusal::Zero => invalid("a zero width or height"),
-            Refusal::TooLarge(width, height) => invalid(format!("{width}x{height} is too large")),
-        }
-    }
-}
-
-fn header_size(data: &[u8]) -> std::result::Result<(u32, u32), Refusal> {
+fn header(data: &[u8]) -> Result<Info> {
     if data.get(..8) != Some(&SIGNATURE[..]) {
-        return Err(Refusal::Signature);
+        return Err(invalid("not a PNG file"));
     }
-    let &[l0, l1, l2, l3] = data.get(8..12).ok_or(Refusal::Short)? else {
-        return Err(Refusal::Short);
-    };
-    if u32::from_be_bytes([l0, l1, l2, l3]) != 13 || data.get(12..16) != Some(b"IHDR") {
-        return Err(Refusal::FirstChunk);
+    if be32(data, 8)? != 13 || data.get(12..16) != Some(b"IHDR") {
+        return Err(invalid("the first chunk is not a 13-byte IHDR"));
     }
-    let Some(&[w0, w1, w2, w3, h0, h1, h2, h3, _, color, _, _, _]) = data.get(16..29) else {
-        return Err(Refusal::CutHeader);
-    };
-    let width = u32::from_be_bytes([w0, w1, w2, w3]);
-    let height = u32::from_be_bytes([h0, h1, h2, h3]);
-    if Color::from_byte(color).is_none() {
-        return Err(Refusal::Colour(color));
-    }
+    let body = data
+        .get(16..29)
+        .ok_or_else(|| invalid("the file ends inside IHDR"))?;
+    let width = be32(body, 0)?;
+    let height = be32(body, 4)?;
+    let depth = body[8];
+    let color = Color::from_byte(body[9])
+        .ok_or_else(|| invalid(format!("unknown colour type {}", body[9])))?;
     if width == 0 || height == 0 {
-        return Err(Refusal::Zero);
+        return Err(invalid("a zero width or height"));
     }
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err(Refusal::TooLarge(width, height));
+        return Err(invalid(format!("{width}x{height} is too large")));
     }
-    Ok((width, height))
-}
-
-fn header(data: &[u8]) -> Result<Info> {
-    let (width, height) = header_size(data)?;
-    let body = &data[16..29];
-    let depth = body[8];
-    let color = Color::from_byte(body[9]).ok_or(Refusal::Colour(body[9]))?;
     let depth_ok = match color {
         Color::Grey => matches!(depth, 1 | 2 | 4 | 8 | 16),
         Color::Palette => matches!(depth, 1 | 2 | 4 | 8),
