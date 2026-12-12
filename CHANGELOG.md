@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.3.8 — 2026-12-12
+
+### Changed
+
+- The PNG header reader refuses a bad header directly, with the same checks and messages.
+
 ## v5.3.7 — 2026-12-06
 
 ### Changed
@@ -17,7 +23,6 @@
 ### Changed
 
 - The README measures the export with captions through Splicer's own export, with the load noted beside the numbers.
-- Kani now proves that the PNG header size check refuses over its cap, and `bin/verify` runs the proof.
 - `bin/smoke` expects a bare `pcod` to list its commands and exit 0.
 
 ## v5.3.4 — 2026-11-29

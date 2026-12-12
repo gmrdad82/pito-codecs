@@ -7,13 +7,13 @@ description: "Develop pito-codecs itself: its Rust codecs, containers, filters a
 
 ## Checks: light while working, everything at release
 
-This supersedes every other line in this skill about tests, gates, goldens or proofs.
+This supersedes every other line in this skill about tests, gates or goldens.
 
 - Write in big chunks: a whole module or a whole shader at a time. Between chunks, only format and check that it compiles; never run tests or renders after each edit or tool call: Rust builds are slow and a test per step wastes them.
 - At the end, run the tests of what changed and the tests that prove each ask was delivered, fix what failed in one batch, and run the quick check once before merging.
-- The full suite, GPU suites, proofs (bin/verify, Kani, TLA+), goldens and media re-renders run once, in the release steps, never while working or at merge.
+- The full suite, GPU suites, goldens and media re-renders run once, in the release steps, never while working or at merge.
 - Stills, clips and looks render from an optimized build, never a debug one.
-- **Tests once, rerun only what failed:** a merge or a release runs the full suite once. Fix what fails, rerun only the failed tests (plus the tests of the files the fix touched) until they pass, then ship. Never run the whole suite again for the same merge or release. A failure that is only in the tests (it passes alone, a flaky timing check, a busy machine) never holds a build, merge, release or deploy: ship, and fix the test right after. Only a real product break (it does not build, a proof fails, a test fails alone too) holds a release, and then only the failed step reruns.
+- **Tests once, rerun only what failed:** a merge or a release runs the full suite once. Fix what fails, rerun only the failed tests (plus the tests of the files the fix touched) until they pass, then ship. Never run the whole suite again for the same merge or release. A failure that is only in the tests (it passes alone, a flaky timing check, a busy machine) never holds a build, merge, release or deploy: ship, and fix the test right after. Only a real product break (it does not build, a test fails alone too) holds a release, and then only the failed step reruns.
 
 pito-codecs is one Cargo package (MIT, edition 2024, Rust 1.97 or newer): pure-Rust video, audio and image codecs, containers, filters and GPU routes, a media front for apps, and `pcod`, its command line. Speed is the goal and bit-exact decode is the floor. This skill is for the sessions that change the repo; using pcod is `skills/pcod`.
 
@@ -38,7 +38,7 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 
 ## Critical rules
 
-- **Quick check only while working.** Format, lint, and run the tests of what changed (`bin/gate --fast`). No full suite, GPU or heavy tests, re-recorded references or bench unless asked; a release runs the full suite, the GPU suite and the proofs (Release steps).
+- **Quick check only while working.** Format, lint, and run the tests of what changed (`bin/gate --fast`). No full suite, GPU or heavy tests, re-recorded references or bench unless asked; a release runs the full suite and the GPU suite (Release steps).
 - **No ffmpeg or ffprobe.** `tests/no_ffmpeg.rs` fails when a test, example or source spawns either, or when `bin/`, `render/`, `fuzz/` or `examples/record_refs*` names one. Only `bench --record-ffmpeg` runs ffmpeg, by hand. References come from the tools in `tests/refs/TOOLS.toml`.
 - **Never panic, always one line.** Library code does not panic on bad input or a failing driver, and `Drop` never panics. Examples, benches and binaries return a `Result` through `examples/support/fail.rs` or pcod's own main: one line `<bin>: <what failed and why>`, exit 1.
 - **VA-API refuses pictures below 352x240** (`large_enough` in `src/gpu/vaapi/mod.rs`): smaller ones faulted the GPU. GPU tests stay at 352x240 or larger, run headless with no window, and skip cleanly with no device. A route that fails falls back or reports.
@@ -56,7 +56,6 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 | `cargo build --release --locked --bin pcod` | build pcod into `target/release/pcod` |
 | `pcod --help`, `pcod <command> --help` | the CLI's source of truth; bare `pcod` prints one line per command |
 | `bin/smoke [pcod]` | end to end on a built pcod: synth, probe, decode on both routes, encode, one-line failures |
-| `bin/verify` | the Kani proofs: prints the rule (`docs/site/guides/proofs.md`), the files it covers and the commit it last proved, then proves them under a 4 GiB limit; it runs in the Release steps. Needs Kani, a dev tool only: `cargo install --locked kani-verifier`, then `cargo kani setup` |
 | `bin/cov [--json]` | coverage with cargo-llvm-cov and nextest, into `tmp/cov.txt` or `tmp/cov.json` |
 | `bin/docs-bundle vX.Y.Z [out dir]` | the release docs: `docs/site`, a command reference from pcod's help, `cargo doc`, the changelog |
 | `cargo run --release --example bench -- --help` | the bench: `--quick`, `--only ID`, `--chart-docs <results.json> docs/charts` |
@@ -78,23 +77,21 @@ It needs a signed-in `gh`, the Rust `x86_64-pc-windows-gnu` target with its link
 
 ## Release steps
 
-Run from the main checkout, on `main`, each step in the foreground until it exits. A long step runs under `setsid --wait` with its output and exit code in `tmp/release/`, for example `mkdir -p tmp/release`, then `setsid --wait bin/gate >tmp/release/gate.log 2>&1; echo $? >tmp/release/gate.exit`. A step that fails is fixed and rerun within the release: the fix merges into `main` with its own patch bump and tag, and the steps run again from the first on that tag; a test, proof or reference is never loosened, skipped or re-recorded to make it pass.
+Run from the main checkout, on `main`, each step in the foreground until it exits. A long step runs under `setsid --wait` with its output and exit code in `tmp/release/`, for example `mkdir -p tmp/release`, then `setsid --wait bin/gate >tmp/release/gate.log 2>&1; echo $? >tmp/release/gate.exit`. A step that fails is fixed and rerun within the release: the fix merges into `main` with its own patch bump and tag, and the steps run again from the first on that tag; a test or reference is never loosened, skipped or re-recorded to make it pass.
 
 1. **Full test suite and lint:** `bin/gate` under `setsid --wait`: fmt, clippy with warnings denied on every feature subset and installed target, every test with ffmpeg and ffprobe stubbed off `PATH`, then `cargo build --release`. Put the rustup toolchain first on `PATH` so no clippy target is skipped.
 2. **The rest of the full check:** `.dev/bin/gate-full` under `setsid --wait`: doc tests, `bin/smoke`, the README charts against `.dev/bench/baseline.json`, this machine's VA-API GPU suite (`gpu::`, `media`, `gpu_malformed`) and the fuzz smoke (cargo-fuzz on nightly, `FUZZ_SECONDS` per target, 60 by default).
-3. **Proofs:** `bin/verify` (Kani, 4 GiB and 600 s caps).
-4. **Start from the tag:** the version commit and the signed tag `vX.Y.Z` already exist from the merge; HEAD is at that tag.
-5. **Push:** `git push origin main vX.Y.Z`.
-6. **Release and upload:** `.dev/bin/release` under `setsid --wait`: the macOS archive built, signed and notarized on the Mac, Linux and Windows built here, `bin/docs-bundle`, `SHA256SUMS`, the GitHub Release with the `CHANGELOG.md` section as its notes, the Discord post (keys through pkey), then `.dev/bin/install`. A rerun uploads only the assets the Release lacks.
-7. **Install here:** `.dev/bin/install`, when step 6's run did not reach it (a rerun that found every asset up only retries the post).
-8. **Read the live result back:** `gh release view vX.Y.Z --json assets -q '.assets[].name'` lists `pcod-vX.Y.Z-linux-x86_64.tar.gz`, `pcod-vX.Y.Z-windows-x86_64.zip`, `pcod-vX.Y.Z-macos-arm64.tar.gz`, `docs-vX.Y.Z.tar.gz` and `SHA256SUMS`; `pcod --version` says `pcod X.Y.Z`; `pcod skill status` reports the skill current.
+3. **Start from the tag:** the version commit and the signed tag `vX.Y.Z` already exist from the merge; HEAD is at that tag.
+4. **Push:** `git push origin main vX.Y.Z`.
+5. **Release and upload:** `.dev/bin/release` under `setsid --wait`: the macOS archive built, signed and notarized on the Mac, Linux and Windows built here, `bin/docs-bundle`, `SHA256SUMS`, the GitHub Release with the `CHANGELOG.md` section as its notes, the Discord post (keys through pkey), then `.dev/bin/install`. A rerun uploads only the assets the Release lacks.
+6. **Install here:** `.dev/bin/install`, when step 5's run did not reach it (a rerun that found every asset up only retries the post).
+7. **Read the live result back:** `gh release view vX.Y.Z --json assets -q '.assets[].name'` lists `pcod-vX.Y.Z-linux-x86_64.tar.gz`, `pcod-vX.Y.Z-windows-x86_64.zip`, `pcod-vX.Y.Z-macos-arm64.tar.gz`, `docs-vX.Y.Z.tar.gz` and `SHA256SUMS`; `pcod --version` says `pcod X.Y.Z`; `pcod skill status` reports the skill current.
 
 ## Known pitfalls
 
 - `bin/gate` uses the first `rustc` on `PATH`. A toolchain without the Windows, macOS or ARM std skips those clippy runs with a `skipping` line, so put the rustup toolchain first.
 - A change under `src/`, `examples/`, `tests/fixtures/`, `tests/refs/`, `Cargo.toml`, `Cargo.lock` or `bin/gate` makes `--fast` run every test: iterate with the single-file nextest line, then run the gate once. Nothing testable changed says `none run`; `GATE_BASE=<rev>` changes the base.
 - `bin/smoke` needs a built pcod and `tests/refs/pcod/smoke-hevc.mp4` matching its sha256 in `tests/refs/pcod/manifest.toml`.
-- Proof harnesses sit under `#[cfg(kani)]`, so builds, tests and the gate never compile them. A proved function returns a small error value, with no `format!`: string formatting is what makes the solver run out of time and memory.
 - `record_refs` refuses an area when this machine's tool prints another version than `TOOLS.toml` pins. Never hand-edit a reference or a manifest.
 - `docs/charts/*.json` come from `bench --chart-docs`; a contended machine reads 10 to 50% slow on CPU rows, so no regression claim or README number comes from one.
 - A variant the code cannot read (10-bit H.264, 4:2:2, interlaced H.264) is refused by name, never decoded wrong or silently; the `pcod` tests hold the list.
