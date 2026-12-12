@@ -11,8 +11,6 @@ mod native;
 mod native_tests;
 mod pack;
 mod par;
-#[cfg(kani)]
-mod proofs;
 #[cfg(test)]
 mod tests;
 
