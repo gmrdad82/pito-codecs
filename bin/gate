@@ -3,11 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fast=0
+lint=0
 case "${1:-}" in
     --fast) fast=1 ;;
+    --lint) lint=1 ;;
     "") ;;
     *)
-        echo "usage: bin/gate [--fast]" >&2
+        echo "usage: bin/gate [--fast | --lint]" >&2
         exit 2
         ;;
 esac
@@ -26,6 +28,10 @@ for target in x86_64-pc-windows-gnu aarch64-apple-darwin aarch64-unknown-linux-g
         echo "gate: skipping clippy for $target (its std is not installed)"
     fi
 done
+if [ "$lint" -eq 1 ]; then
+    echo "gate lint ok"
+    exit 0
+fi
 stubs="$PWD/tmp/gate-stubs"
 mkdir -p "$stubs"
 for tool in ff''mpeg ff''probe; do
@@ -33,7 +39,7 @@ for tool in ff''mpeg ff''probe; do
     chmod +x "$stubs/$tool"
 done
 run_tests() {
-    local tests=(env "PATH=$stubs:$PATH" cargo nextest run --cargo-profile ci --no-fail-fast "$@")
+    local tests=(env "PATH=$stubs:$PATH" cargo nextest run --no-fail-fast --ignore-default-filter "$@")
     if command -v prlimit >/dev/null 2>&1; then
         prlimit --core=1:1 -- "${tests[@]}"
     else
@@ -53,13 +59,13 @@ if [ "$fast" -eq 1 ]; then
     while IFS= read -r file; do
         [ -n "$file" ] || continue
         case "$file" in
-            Cargo.toml|Cargo.lock|build.rs|rust-toolchain*|.cargo/*|.config/*|bin/gate|src/*|examples/*|tests/fixtures/*|tests/refs/*)
+            Cargo.toml|Cargo.lock|build.rs|rust-toolchain*|.cargo/*|.config/*|bin/gate|src/*|examples/*|tests/fixtures/*|tests/refs/*|tests/main.rs)
                 scope=all
                 break
                 ;;
             tests/*.rs)
                 name="$(basename "$file" .rs)"
-                filters+=("binary($name)")
+                filters+=("test(/^$name::/)")
                 scope=some
                 ;;
             tests/*)
@@ -67,11 +73,11 @@ if [ "$fast" -eq 1 ]; then
                 break
                 ;;
             README.md)
-                filters+=("binary(readme)")
+                filters+=("test(/^readme::/)")
                 scope=some
                 ;;
             bin/*)
-                part=no_ff; filters+=("binary(${part}mpeg)")
+                part=no_ff; filters+=("test(/^${part}mpeg::/)")
                 scope=some
                 ;;
         esac
@@ -84,7 +90,7 @@ if [ "$fast" -eq 1 ]; then
         some)
             expr="$(printf '%s | ' "${filters[@]}")"
             echo "gate: running the tests of what changed against main"
-            run_tests --all-targets -E "${expr% | }"
+            run_tests --test main -E "binary(main) & (${expr% | })"
             ;;
         none)
             echo "gate: nothing changed against main has tests; none run"

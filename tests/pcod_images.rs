@@ -1,11 +1,8 @@
 #![cfg(feature = "cli")]
 
-#[path = "../src/testref.rs"]
-mod testref;
+use crate::testref;
 
-#[allow(dead_code)]
-#[path = "../src/pcod/refs.rs"]
-mod refs;
+use crate::pcod_refs as refs;
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,5 +1,4 @@
-#[path = "../src/testref.rs"]
-mod testref;
+use crate::testref;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

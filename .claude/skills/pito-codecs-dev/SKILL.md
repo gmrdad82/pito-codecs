@@ -11,6 +11,7 @@ This supersedes every other line in this skill about tests, gates or goldens.
 
 - Write in big chunks: a whole module or a whole shader at a time. Between chunks, only format and check that it compiles; never run tests or renders after each edit or tool call: Rust builds are slow and a test per step wastes them.
 - At the end, run the tests of what changed and the tests that prove each ask was delivered, fix what failed in one batch, and run the quick check once before merging.
+- The quick, full and rerun checks are the shared test runner AGENTS.md names, reading `.config/tests.toml` (the GPU suites, the quiet paths); `bin/gate` is the plain public check with nextest.
 - The full suite, GPU suites, goldens and media re-renders run once, in the release steps, never while working or at merge.
 - Stills, clips and looks render from an optimized build, never a debug one.
 - **Tests once, rerun only what failed:** a merge or a release runs the full suite once. Fix what fails, rerun only the failed tests (plus the tests of the files the fix touched) until they pass, then ship. Never run the whole suite again for the same merge or release. A failure that is only in the tests (it passes alone, a flaky timing check, a busy machine) never holds a build, merge, release or deploy: ship, and fix the test right after. Only a real product break (it does not build, a test fails alone too) holds a release, and then only the failed step reruns.
@@ -24,7 +25,7 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 - `src/<codec>/`: one folder per codec or container (h264, hevc, vp9, av1, aac, ac3, opus, vorbis, mp3, flac, alac, mp4, mkv, gif, webp, png, jpeg), each behind its own feature in `Cargo.toml`; `default` turns on all, `cli` builds pcod.
 - `src/media/`: shared types; `src/media/front/` is the media front apps call (probe, demux, mux, video, audio, still, export, join, gif).
 - `src/gpu/{vaapi,nvenc,media_foundation,videotoolbox}`: one backend per system, behind `cfg(target_os)`. `src/bin/pcod.rs` and `src/bin/pcod/` are the CLI.
-- `tests/`: integration tests, one file per area. `tests/refs/` holds reference outputs and their `manifest.toml` (sha256); `examples/record_refs.rs` records them with the tools pinned in `tests/refs/TOOLS.toml`. `tests/fixtures/` holds tracked media.
+- `tests/`: integration tests, one file per area, all built as one test binary, `main`: `Cargo.toml` sets `autotests = false` and `tests/main.rs` holds one `mod` per file, plus the shared harness `src/testref.rs` (as `crate::testref`) and `src/pcod/refs.rs` (as `crate::pcod_refs`), mounted once. A new test file gets its `mod` line there. Tests build in the dev profile: our code at opt-level 1, dependencies at 3. `.config/tests.toml` lists the suites' facts (the GPU suite, the one-process suites). `tests/refs/` holds reference outputs and their `manifest.toml` (sha256); `examples/record_refs.rs` records them with the tools pinned in `tests/refs/TOOLS.toml`. `tests/fixtures/` holds tracked media.
 - `examples/`: `bench` (reads `bench/ffmpeg-reference.toml`), `media_speed`, `png_speed`, `jpeg_speed`, `readme_shots`, `record_refs`.
 - `fuzz/`: its own workspace, one target per entry point; `fuzz/seeds` writes a target's corpus.
 - `skills/pcod/`: the product skill and its install scripts. `docs/site/`: the guides each release's docs bundle carries; `docs/charts/` and `docs/images/` feed the README. `render/`: the recipes for the README's terminal clips.
@@ -32,13 +33,13 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 
 ## How work goes
 
-- `main` is the trunk. Each piece of work gets its own branch (a plan's pieces are `dispatch/<id>-<slug>`) in its own git worktree, never in the main checkout. Commit signed and staged by name, then merge into `main` locally with a merge commit named `Merge <branch>: <what it does>`. Every merge bumps the patch version in that merge: `version` in `Cargo.toml`, a `## vX.Y.Z — YYYY-MM-DD` section at the top of `CHANGELOG.md`, the README's `--tag vX.Y.Z` pins, the `pcod X.Y.Z:` line in `docs/site/guides/pcod.md` and the `tag = "vX.Y.Z"` in `docs/site/guides/replacing-outside-crates.md`, then `cargo nextest run --cargo-profile ci --all-targets -E 'binary(readme)'` (it also moves `Cargo.lock`), committed signed and staged by name, and the signed tag `git tag -s vX.Y.Z -m "pcod X.Y.Z"` on it. The merge does not push; a release does (Releases).
+- `main` is the trunk. Each piece of work gets its own branch (a plan's pieces are `dispatch/<id>-<slug>`) in its own git worktree, never in the main checkout. Commit signed and staged by name, then merge into `main` locally with a merge commit named `Merge <branch>: <what it does>`. Every merge bumps the patch version in that merge: `version` in `Cargo.toml`, a `## vX.Y.Z — YYYY-MM-DD` section at the top of `CHANGELOG.md`, the README's `--tag vX.Y.Z` pins, the `pcod X.Y.Z:` line in `docs/site/guides/pcod.md` and the `tag = "vX.Y.Z"` in `docs/site/guides/replacing-outside-crates.md`, then `cargo nextest run --test main -E 'test(/^readme::/)'` (it also moves `Cargo.lock`), committed signed and staged by name, and the signed tag `git tag -s vX.Y.Z -m "pcod X.Y.Z"` on it. The merge does not push; a release does (Releases).
 - Work another repo needs is not written from here: it goes to that repo as a plan.
 - Quick-check and commit as you go.
 
 ## Critical rules
 
-- **Quick check only while working.** Format, lint, and run the tests of what changed (`bin/gate --fast`). No full suite, GPU or heavy tests, re-recorded references or bench unless asked; a release runs the full suite and the GPU suite (Release steps).
+- **Quick check only while working.** Format, lint, and run the tests of what changed (the quick check AGENTS.md names; `bin/gate --fast` is its public stand-in). No full suite, GPU or heavy tests, re-recorded references or bench unless asked; a release runs the full suite and the GPU suite (Release steps).
 - **No ffmpeg or ffprobe.** `tests/no_ffmpeg.rs` fails when a test, example or source spawns either, or when `bin/`, `render/`, `fuzz/` or `examples/record_refs*` names one. Only `bench --record-ffmpeg` runs ffmpeg, by hand. References come from the tools in `tests/refs/TOOLS.toml`.
 - **Never panic, always one line.** Library code does not panic on bad input or a failing driver, and `Drop` never panics. Examples, benches and binaries return a `Result` through `examples/support/fail.rs` or pcod's own main: one line `<bin>: <what failed and why>`, exit 1.
 - **VA-API refuses pictures below 352x240** (`large_enough` in `src/gpu/vaapi/mod.rs`): smaller ones faulted the GPU. GPU tests stay at 352x240 or larger, run headless with no window, and skip cleanly with no device. A route that fails falls back or reports.
@@ -50,9 +51,10 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 
 | Command | What it does |
 | --- | --- |
-| `bin/gate --fast` | the quick check: `cargo fmt`, clippy with warnings denied (all features, feature subsets, Windows, macOS and Linux ARM when their std is installed), then the tests of what changed against `main` |
+| `bin/gate --fast` | the public quick check: `cargo fmt`, clippy with warnings denied (all features, feature subsets, Windows, macOS and Linux ARM when their std is installed), then the tests of what changed against `main` |
+| `bin/gate --lint` | only the fmt and clippy runs |
 | `bin/gate` | the same with every test, then `cargo build --release` |
-| `cargo nextest run --cargo-profile ci --all-targets -E 'binary(<test file>)'` | one integration test file, e.g. `binary(skill)`; `ci` is release without LTO or strip |
+| `cargo nextest run --test main --ignore-default-filter -E 'test(/^<test file>::/)'` | one integration test file's tests, e.g. `test(/^skill::/)`, in the dev profile; `--ignore-default-filter` keeps the GPU suites (`media`, `gpu_malformed`) reachable |
 | `cargo build --release --locked --bin pcod` | build pcod into `target/release/pcod` |
 | `pcod --help`, `pcod <command> --help` | the CLI's source of truth; bare `pcod` prints one line per command |
 | `bin/smoke [pcod]` | end to end on a built pcod: synth, probe, decode on both routes, encode, one-line failures |
@@ -79,8 +81,8 @@ It needs a signed-in `gh`, the Rust `x86_64-pc-windows-gnu` target with its link
 
 Run from the main checkout, on `main`, each step in the foreground until it exits. A long step runs under `setsid --wait` with its output and exit code in `tmp/release/`, for example `mkdir -p tmp/release`, then `setsid --wait bin/gate >tmp/release/gate.log 2>&1; echo $? >tmp/release/gate.exit`. A step that fails is fixed and rerun within the release: the fix merges into `main` with its own patch bump and tag, and the steps run again from the first on that tag; a test or reference is never loosened, skipped or re-recorded to make it pass.
 
-1. **Full test suite and lint:** `bin/gate` under `setsid --wait`: fmt, clippy with warnings denied on every feature subset and installed target, every test with ffmpeg and ffprobe stubbed off `PATH`, then `cargo build --release`. Put the rustup toolchain first on `PATH` so no clippy target is skipped.
-2. **The rest of the full check:** `.dev/bin/gate-full` under `setsid --wait`: doc tests, `bin/smoke`, the README charts against `.dev/bench/baseline.json`, this machine's VA-API GPU suite (`gpu::`, `media`, `gpu_malformed`) and the fuzz smoke (cargo-fuzz on nightly, `FUZZ_SECONDS` per target, 60 by default).
+1. **Full test suite:** the full check AGENTS.md names, under `setsid --wait`: every test, the doc tests, then this machine's VA-API GPU suites (`gpu::`, `media`, `gpu_malformed`, from `.config/tests.toml`) last.
+2. **The rest of the full check:** `.dev/bin/gate-full` under `setsid --wait`: `bin/gate --lint` (clippy with warnings denied on every feature subset and installed target), `cargo build --release`, `bin/smoke`, the README charts against `.dev/bench/baseline.json` and the fuzz smoke (cargo-fuzz on nightly, `FUZZ_SECONDS` per target, 60 by default). Put the rustup toolchain first on `PATH` so no clippy target is skipped.
 3. **Start from the tag:** the version commit and the signed tag `vX.Y.Z` already exist from the merge; HEAD is at that tag.
 4. **Push:** `git push origin main vX.Y.Z`.
 5. **Release and upload:** `.dev/bin/release` under `setsid --wait`: the macOS archive built, signed and notarized on the Mac, Linux and Windows built here, `bin/docs-bundle`, `SHA256SUMS`, the GitHub Release with the `CHANGELOG.md` section as its notes, the Discord post (keys through pkey), then `.dev/bin/install`. A rerun uploads only the assets the Release lacks.
@@ -98,9 +100,9 @@ Run from the main checkout, on `main`, each step in the foreground until it exit
 
 ## Decision framework
 
-1. **A codec, container or filter in `src/`** → edit it with its tests beside it or in `tests/<area>.rs`, compare against `tests/refs`, iterate with the single-file nextest line, then `bin/gate --fast`.
+1. **A codec, container or filter in `src/`** → edit it with its tests beside it or in `tests/<area>.rs`, compare against `tests/refs`, iterate with the single-file nextest line, then the quick check.
 2. **A new format or feature** → its own feature in `Cargo.toml` (in `default`, and in `cli` when pcod uses it), its tests and references, its `NOTICE` and `INSPIRATION.md` entries, a `CHANGELOG.md` line.
-3. **A pcod command, flag or message** → `src/bin/pcod/`, then `skills/pcod/`, `docs/site/` and the README where they name it, then `binary(skill)` and the `pcod` tests.
+3. **A pcod command, flag or message** → `src/bin/pcod/`, then `skills/pcod/`, `docs/site/` and the README where they name it, then the `skill` and `pcod` tests (`--test main -E 'test(/^(skill|pcod)::/)'`).
 4. **A GPU route** → `src/gpu/<backend>`, headless, the VA-API size guard kept, a fallback or a report on failure; the GPU suite runs only when asked, and at a release.
 5. **README, docs or a `bin/` script** → `bin/gate --fast` runs `readme` for the README and `no_ffmpeg` for `bin/`; `docs/site` has no test of its own.
 6. **A speed claim** → time it on a quiet machine against a baseline from the same run, then `bench`; never from a contended run.

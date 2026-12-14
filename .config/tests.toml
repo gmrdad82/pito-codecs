@@ -1,0 +1,32 @@
+quiet_paths = [
+    "README.md",
+    "CHANGELOG.md",
+    "CODE_OF_CONDUCT.md",
+    "INSPIRATION.md",
+    "NOTICE",
+    "LICENSE",
+    "SECURITY.md",
+    "TRADEMARKS.md",
+    "FILMCRAFT.from",
+    "docs/**",
+    "assets/**",
+    ".claude/**",
+]
+
+[skip]
+filter = "(kind(lib) & test(gpu::)) | (kind(test) & test(/^(media|gpu_malformed)::/))"
+why = "the VA-API suites, run only by the GPU steps below"
+
+[[gpu]]
+crate = "pito-codecs"
+kind = "lib"
+filter = "test(gpu::)"
+threads = 4
+why = "the GPU encode and decode routes on this machine's VA-API device"
+
+[[gpu]]
+crate = "pito-codecs"
+kind = "main"
+filter = "test(/^(media|gpu_malformed)::/)"
+threads = 4
+why = "the media front on every route, and malformed streams fed to the GPU decoders"
