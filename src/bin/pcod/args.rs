@@ -12,7 +12,9 @@ use super::extract::{
 };
 use super::picture::{self, Still};
 use super::plan::{AUDIO_KBPS_HIGHEST, AUDIO_KBPS_LOWEST, Declick, Loudness, Request};
-use super::profile::{ANIMATED_FPS, ANIMATED_WIDTH, LIGHT_WEB_CRF, Profile, QP, VP9_LIGHT_WEB_CRF};
+use super::profile::{
+    ANIMATED_FPS, ANIMATED_WIDTH, Encoder, LIGHT_WEB_CRF, Profile, QP, VP9_LIGHT_WEB_CRF,
+};
 use super::raw::is_raw;
 use super::size::Size;
 use super::tracks::Add;
@@ -421,10 +423,11 @@ pub fn options(
             "--crf and --qp both set the quality: give one",
         );
     }
-    if let Err(e) = checked.settings() {
-        usage_error(sub, ErrorKind::ValueValidation, e);
-    }
-    if !checked.hevc() && profile == Profile::Fast && args.crf.is_some() {
+    let encoder = match checked.settings() {
+        Ok((_, encoder)) => encoder,
+        Err(e) => usage_error(sub, ErrorKind::ValueValidation, e),
+    };
+    if matches!(encoder, Encoder::H264Gpu { .. }) && args.crf.is_some() {
         usage_error(
             sub,
             ErrorKind::ArgumentConflict,

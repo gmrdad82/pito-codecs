@@ -843,7 +843,7 @@ fn run(command: Command) -> Result<(), Fail> {
             &output,
             codec,
             route,
-            rate_of(qp, crf),
+            profile::rate(qp, crf),
             threads,
         ),
         Command::Frames {
@@ -880,7 +880,7 @@ fn run(command: Command) -> Result<(), Fail> {
                 loudness: args::loudness_with(loudness, true_peak, linear),
                 codec: codec.codec(),
                 prefs: route.prefs(),
-                rate: rate_of(qp, crf),
+                rate: profile::rate(qp, crf),
                 threads: threads_of(threads),
                 overwrite: force,
             },
@@ -1433,13 +1433,6 @@ impl Encoder {
             Encoder::Cpu(e) => e.flush()?,
             Encoder::Gpu(e) => e.flush()?,
         })
-    }
-}
-
-fn rate_of(qp: Option<u8>, crf: Option<u8>) -> media::Rate {
-    match (qp, crf) {
-        (_, Some(crf)) => media::Rate::Crf(crf),
-        (qp, None) => media::Rate::Qp(qp.unwrap_or(profile::QP)),
     }
 }
 

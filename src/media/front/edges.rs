@@ -672,6 +672,7 @@ fn cpu_h264_from(name: &str) -> (Look, Exported) {
     let want = source_look(&src, Codec::Hevc, name);
     let opts = ExportOptions {
         video: Codec::H264,
+        qp: None,
         prefs: Prefs {
             decode: Choice::Cpu,
             encode: Choice::Cpu,

@@ -4,6 +4,13 @@ use super::json::Json;
 use super::manifest;
 
 pub const QP: u8 = 18;
+
+pub fn rate(qp: Option<u8>, crf: Option<u8>) -> Rate {
+    match (qp, crf) {
+        (_, Some(crf)) => Rate::Crf(crf),
+        (qp, None) => Rate::Qp(qp.unwrap_or(QP)),
+    }
+}
 pub const LIGHT_WEB_CRF: u8 = 23;
 pub const VP9_BALANCED_CRF: u8 = 32;
 pub const VP9_BEST_CRF: u8 = 28;

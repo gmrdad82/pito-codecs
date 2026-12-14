@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use pito_codecs::media::{Codec, Rate};
 
-use super::profile::{Encoder, GIF_MAX_FPS, Profile, QP};
+use super::profile::{Encoder, GIF_MAX_FPS, Profile};
 use super::size::Size;
 
 pub const AAC_KBPS: u32 = 320;
@@ -284,16 +284,8 @@ impl Request {
     }
 
     pub fn rate(&self) -> Rate {
-        match (self.quality, self.exact) {
-            (Some(qp), true) => Rate::Qp(qp),
-            (Some(crf), false) => Rate::Crf(crf),
-            (None, _) => Rate::Qp(QP),
-        }
-    }
-
-    pub fn hevc(&self) -> bool {
-        self.settings()
-            .is_ok_and(|(_, encoder)| matches!(encoder, Encoder::Hevc { .. }))
+        let q = self.quality;
+        super::profile::rate(q.filter(|_| self.exact), q.filter(|_| !self.exact))
     }
 }
 

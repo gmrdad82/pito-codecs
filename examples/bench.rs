@@ -1610,7 +1610,12 @@ impl Bench {
                     .collect();
                 let one = || -> Res<(f64, u64, u64)> {
                     let t0 = Instant::now();
-                    let done = export(&out, &pieces, ExportOptions::default(), |_| true)?;
+                    let opts = ExportOptions {
+                        video: Codec::H264,
+                        qp: None,
+                        ..ExportOptions::default()
+                    };
+                    let done = export(&out, &pieces, opts, |_| true)?;
                     Ok((t0.elapsed().as_secs_f64(), done.copied, done.encoded))
                 };
                 let (_, copied, encoded) = one()?;

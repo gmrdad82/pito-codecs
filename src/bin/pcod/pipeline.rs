@@ -805,7 +805,7 @@ fn video_encoder(job: &Job, notes: &mut Vec<String>) -> Result<(VEnc, String), F
             ))
         }
         Encoder::H264Gpu { qp } => {
-            let config = gpu_config(job, Codec::H264, Rate::Qp((*qp).min(51)));
+            let config = gpu_config(job, Codec::H264, Rate::Qp(*qp));
             match HwEncoder::new(Codec::H264, &config) {
                 Ok(e) => {
                     let device = device_of(e.backend());

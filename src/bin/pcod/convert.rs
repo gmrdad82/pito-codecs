@@ -710,6 +710,7 @@ fn join_options(
         media::Choice::Cpu
     };
     let (crf, qp) = match encoder {
+        _ if !encode => (crf, None),
         Encoder::Hevc {
             rate: media::Rate::Crf(c),
         } => (c, None),
@@ -957,7 +958,6 @@ fn ranged(
     )?;
     if !opts.encode {
         opts.prefs = cut_prefs(media);
-        opts.qp = None;
     }
     let (crf, qp) = (opts.crf, opts.qp);
     let part = partial(&request.output)?;
