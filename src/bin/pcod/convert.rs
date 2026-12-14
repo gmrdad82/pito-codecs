@@ -9,7 +9,7 @@ use super::manifest;
 use super::picture::{self, Still};
 use super::pipeline::{self, Audio, Stopped};
 use super::plan::{AAC_KBPS, Container, OPUS_KBPS, Request, SAMPLE_RATE, partial, same_file};
-use super::profile::{ANIMATED_FPS, ANIMATED_WIDTH, Encoder, Profile};
+use super::profile::{ANIMATED_FPS, ANIMATED_WIDTH, Encoder, Profile, QP};
 use super::progress::Progress;
 use super::quality;
 use super::sha256;
@@ -702,19 +702,26 @@ fn join_options(
             animation,
         ))
     };
-    let hevc = request.codec == Some(media::Codec::Hevc);
+    let encoder = request.settings()?.1;
+    let hevc = matches!(encoder, Encoder::Hevc { .. });
     let choice = if request.profile == Profile::Fast || hevc {
         media::Choice::Gpu
     } else {
         media::Choice::Cpu
     };
-    let (crf, qp) = match request.settings()?.1 {
-        Encoder::Hevc {
-            rate: media::Rate::Qp(qp),
-        } => (crf, Some(qp)),
+    let (crf, qp) = match encoder {
+        _ if !encode => (crf, None),
         Encoder::Hevc {
             rate: media::Rate::Crf(c),
         } => (c, None),
+        Encoder::Hevc {
+            rate: media::Rate::Qp(qp),
+        }
+        | Encoder::H264Gpu { qp }
+        | Encoder::H264 {
+            rate: media::Rate::Qp(qp),
+            ..
+        } => (crf, Some(qp)),
         _ => (crf, None),
     };
     Ok(media::JoinOptions {
@@ -1182,8 +1189,12 @@ fn join(options: &Options, partial_path: &mut Option<PathBuf>) -> Result<String,
                     .profile
                     .vp9_encoder(request.quality)
                     .unwrap_or(Encoder::Copy { codec })
+            } else if joined.video == media::Codec::Hevc {
+                Encoder::Hevc {
+                    rate: request.rate(),
+                }
             } else {
-                request.profile.encoder(request.quality)
+                request.profile.encoder(request.rate())
             }
         }
     };
@@ -1317,14 +1328,14 @@ pub fn run(options: Options) -> ExitCode {
 pub fn profiles() -> String {
     let mut lines = Vec::new();
     for profile in Profile::ALL {
-        lines.push(match profile.encoder(None) {
-            Encoder::H264 { preset, crf } => format!(
-                "{}: H.264 on the CPU, preset {}, CRF {crf} on x264's scale",
+        lines.push(match profile.encoder(media::Rate::Qp(QP)) {
+            Encoder::H264 { preset, .. } => format!(
+                "{} (--codec h264, .mkv): H.264 on the CPU, preset {}, QP {QP} on every frame",
                 profile.name(),
                 preset.name()
             ),
             Encoder::H264Gpu { qp } => format!(
-                "{}: H.264 on the GPU (VA-API, NVENC, VideoToolbox), QP {qp}; on the CPU where no GPU encoder is found",
+                "{} (--codec h264, .mkv): H.264 on the GPU (VA-API, NVENC, VideoToolbox), QP {qp} on every frame; on the CPU where no GPU encoder is found",
                 profile.name()
             ),
             _ => profile.name().to_string(),
@@ -1351,9 +1362,8 @@ pub fn profiles() -> String {
             ));
         }
     }
-    lines.push(format!(
-        "--codec hevc (.mp4, .mov): H.265 Main 8-bit on the GPU (VA-API, NVENC, VideoToolbox), QP {} on every frame; H.264 at that QP where no GPU HEVC encoder is found",
-        super::profile::HEVC_QP
+    lines.insert(0, format!(
+        ".mp4, .mov (the default, every profile): H.265 Main 8-bit on the GPU (VA-API, NVENC, VideoToolbox), QP {QP} on every frame, --qp for another; H.264 at that QP where no GPU HEVC encoder is found"
     ));
     lines.push(format!(
         ".gif and .webp: {ANIMATED_WIDTH} px wide at {ANIMATED_FPS} fps by default, or the source's width and rate where smaller; --size and --fps set them"

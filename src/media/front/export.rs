@@ -38,9 +38,9 @@ pub struct ExportOptions {
 impl Default for ExportOptions {
     fn default() -> Self {
         Self {
-            video: Codec::H264,
+            video: Codec::Hevc,
             crf: 18,
-            qp: None,
+            qp: Some(18),
             audio_kbps: 192,
             audio_gains: Vec::new(),
             overlay: None,

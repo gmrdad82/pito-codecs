@@ -211,6 +211,8 @@ fn a_gif_encodes_to_an_mp4_at_the_asked_rate() {
         s(&mp4),
         "--fps",
         "30",
+        "--codec",
+        "h264",
         "--profile",
         "best",
         "--crf",

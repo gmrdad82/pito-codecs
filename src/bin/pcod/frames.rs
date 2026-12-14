@@ -8,7 +8,7 @@ use pito_codecs::filter::{
     ColorSpec, Order, Packed, ProgressBar, downmix, packed_to_yuv, resample,
 };
 use pito_codecs::media::{
-    self, AudioBuffer, Canvas, Codec, Error, ExportOptions, Frame, PixelFormat, Prefs, Route,
+    self, AudioBuffer, Canvas, Codec, Error, ExportOptions, Frame, PixelFormat, Prefs, Rate, Route,
     TimeBase, VideoFrame, export_frames, wav,
 };
 use pito_codecs::png;
@@ -16,6 +16,7 @@ use pito_codecs::png;
 use super::Fail;
 use super::convert::{ceiling_held, land, target_of};
 use super::plan::{Loudness, partial};
+use super::profile::QP;
 
 pub const AAC_KBPS: u32 = 192;
 const RATE: u32 = 48_000;
@@ -34,7 +35,7 @@ pub struct Job {
     pub audio_kbps: u32,
     pub codec: Codec,
     pub prefs: Prefs,
-    pub crf: u8,
+    pub rate: Rate,
     pub threads: usize,
     pub overwrite: bool,
 }
@@ -370,7 +371,14 @@ pub fn run(out: &mut impl Write, job: &Job) -> Result<(), Fail> {
     };
     let opts = ExportOptions {
         video: job.codec,
-        crf: job.crf,
+        crf: match job.rate {
+            Rate::Crf(crf) => crf,
+            _ => QP,
+        },
+        qp: match job.rate {
+            Rate::Qp(qp) => Some(qp),
+            _ => None,
+        },
         audio_kbps: job.audio_kbps,
         prefs: job.prefs.clone(),
         ..ExportOptions::default()
@@ -512,7 +520,7 @@ mod tests {
             audio_kbps: 320,
             codec: Codec::H264,
             prefs: Prefs::default(),
-            crf: 23,
+            rate: Rate::Crf(23),
             threads: 1,
             overwrite,
         }

@@ -347,22 +347,46 @@ fn convert_profiles_and_quality_flags_land_in_the_manifest() {
     let folder = dir("profiles");
     let frames = s(&m.frames);
     let cases: [(&[&str], &str, &str, &str); 6] = [
-        (&[], "balanced", "crf", "20"),
-        (&["--profile", "best"], "best", "crf", "18"),
+        (&["--codec", "h264"], "balanced", "qp", "18"),
         (
-            &["--profile", "balanced", "--crf", "28"],
+            &["--codec", "h264", "--profile", "best"],
+            "best",
+            "qp",
+            "18",
+        ),
+        (
+            &["--codec", "h264", "--profile", "balanced", "--crf", "28"],
             "balanced",
             "crf",
             "28",
         ),
         (
-            &["--profile", "best", "--tune", "animation"],
+            &[
+                "--codec",
+                "h264",
+                "--profile",
+                "best",
+                "--crf",
+                "18",
+                "--tune",
+                "animation",
+            ],
             "best",
             "crf",
             "18",
         ),
-        (&["--profile", "fast"], "fast", "qp", "25"),
-        (&["--profile", "fast", "--qp", "30"], "fast", "qp", "30"),
+        (
+            &["--codec", "h264", "--profile", "fast"],
+            "fast",
+            "qp",
+            "18",
+        ),
+        (
+            &["--codec", "h264", "--profile", "fast", "--qp", "30"],
+            "fast",
+            "qp",
+            "30",
+        ),
     ];
     for (k, (flags, profile, key, value)) in cases.into_iter().enumerate() {
         let output = folder.join(format!("{k}.mp4"));
@@ -417,7 +441,7 @@ fn no_progress_line_is_drawn_when_stderr_is_not_a_terminal() {
     {
         let output = folder.join(format!("{k}.mp4"));
         let mut c = Command::new(env!("CARGO_BIN_EXE_pcod"));
-        c.args([s(&m.frames), s(&output), "--fps", "10"]);
+        c.args([s(&m.frames), s(&output), "--fps", "10", "--codec", "h264"]);
         if let Some((key, value)) = env {
             c.env(key, value);
         }

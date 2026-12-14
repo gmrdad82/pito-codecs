@@ -266,14 +266,21 @@ mod run {
             "input and output are the same file",
         ),
         (
-            &["clip.mp4", "bad.mp4", "--profile", "fast", "--crf", "20"],
+            &[
+                "clip.mp4",
+                "bad.mp4",
+                "--codec",
+                "h264",
+                "--profile",
+                "fast",
+                "--crf",
+                "20",
+            ],
             2,
             "use --qp with fast",
         ),
         (
-            &[
-                "clip.mp4", "bad.mp4", "--codec", "hevc", "--crf", "20", "--qp", "18",
-            ],
+            &["clip.mp4", "bad.mp4", "--crf", "20", "--qp", "18"],
             2,
             "--crf and --qp both set the quality",
         ),
@@ -294,7 +301,8 @@ mod run {
         ),
         (
             &[
-                "clip.mp4", "bad.mp4", "--from", "1", "--to", "3", "--tune", "film",
+                "clip.mp4", "bad.mp4", "--from", "1", "--to", "3", "--codec", "h264", "--tune",
+                "film",
             ],
             1,
             "only --tune animation does",

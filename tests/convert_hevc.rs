@@ -96,7 +96,7 @@ mod cli {
     }
 
     #[test]
-    fn a_converted_file_is_hevc_main_8_bit_at_the_asked_size_rate_and_one_qp() {
+    fn a_convert_with_no_codec_is_hevc_main_8_bit_at_qp_18_on_every_frame() {
         if !gpu_hevc() {
             return;
         }
@@ -108,10 +108,6 @@ mod cli {
                 "convert",
                 "clip.mp4",
                 "out.mp4",
-                "--codec",
-                "hevc",
-                "--qp",
-                "18",
                 "--size",
                 "480",
                 "--fps",
@@ -121,14 +117,49 @@ mod cli {
             ],
         ));
         hevc_at(&dir.join("out.mp4"), (480, 270), (24, 1), 18);
+        ok(&pcod(&dir, &["clip.mp4", "plain.mov"]));
+        hevc_at(&dir.join("plain.mov"), (640, 360), (30, 1), 18);
+    }
+
+    #[test]
+    fn a_convert_with_qp_24_is_hevc_at_qp_24_on_every_frame() {
+        if !gpu_hevc() {
+            return;
+        }
+        let dir = dir("qp");
+        clip(&dir);
         ok(&pcod(
             &dir,
             &[
-                "clip.mp4", "cut.mov", "--codec", "hevc", "--qp", "18", "--from", "0.5", "--to",
-                "1.5",
+                "clip.mp4", "cut.mov", "--qp", "24", "--from", "0.5", "--to", "1.5",
             ],
         ));
-        hevc_at(&dir.join("cut.mov"), (640, 360), (30, 1), 18);
+        hevc_at(&dir.join("cut.mov"), (640, 360), (30, 1), 24);
+        ok(&pcod(
+            &dir,
+            &["clip.mp4", "fast.mp4", "--profile", "fast", "--qp", "24"],
+        ));
+        hevc_at(&dir.join("fast.mp4"), (640, 360), (30, 1), 24);
+    }
+
+    #[test]
+    fn a_convert_with_codec_h264_is_h264() {
+        let dir = dir("h264");
+        clip(&dir);
+        ok(&pcod(&dir, &["clip.mp4", "out.mp4", "--codec", "h264"]));
+        let p = probe(&dir.join("out.mp4"), &Prefs::default()).unwrap();
+        assert_eq!(p.video_codec, Some(Codec::H264));
+    }
+
+    #[test]
+    fn pcod_encode_writes_hevc_at_qp_18_by_default() {
+        if !gpu_hevc() {
+            return;
+        }
+        let dir = dir("encode");
+        clip(&dir);
+        ok(&pcod(&dir, &["encode", "clip.mp4", "enc.mp4"]));
+        hevc_at(&dir.join("enc.mp4"), (640, 360), (30, 1), 18);
     }
 
     #[test]
@@ -136,9 +167,7 @@ mod cli {
         let dir = dir("refused");
         for (args, words) in [
             (
-                &[
-                    "in.mp4", "out.mp4", "--codec", "hevc", "--crf", "20", "--qp", "18",
-                ][..],
+                &["in.mp4", "out.mp4", "--crf", "20", "--qp", "18"][..],
                 "--crf and --qp both set the quality",
             ),
             (
@@ -146,8 +175,17 @@ mod cli {
                 "--codec fits a .mp4 or .mov output",
             ),
             (
-                &["in.mp4", "out.mp4", "--codec", "hevc", "--profile", "best"][..],
-                "--codec hevc takes --qp or --crf",
+                &[
+                    "in.mp4",
+                    "out.mp4",
+                    "--codec",
+                    "h264",
+                    "--profile",
+                    "fast",
+                    "--crf",
+                    "20",
+                ][..],
+                "--crf fits balanced or best on H.264",
             ),
         ] {
             let out = pcod(&dir, args);
@@ -160,7 +198,7 @@ mod cli {
 }
 
 #[test]
-fn export_frames_writes_hevc_main_8_bit_at_one_qp_on_every_frame() {
+fn export_options_default_writes_hevc_main_8_bit_at_qp_18_on_every_frame() {
     if !gpu_hevc() {
         return;
     }
@@ -175,11 +213,7 @@ fn export_frames_writes_hevc_main_8_bit_at_one_qp_on_every_frame() {
             fps: (30, 1),
             frames: Some(count),
         },
-        ExportOptions {
-            video: Codec::Hevc,
-            qp: Some(18),
-            ..ExportOptions::default()
-        },
+        ExportOptions::default(),
         |n, spent| Ok((n < count).then(|| VideoFrame::Cpu(super::media::picture(n, size, spent)))),
         |_, frames| {
             let mut buf = AudioBuffer::new(48_000, 2);

@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::profile::{Encoder, GIF_MAX_FPS, HEVC_QP, Profile};
+use pito_codecs::media::{Codec, Rate};
+
+use super::profile::{Encoder, GIF_MAX_FPS, Profile};
 use super::size::Size;
 
 pub const AAC_KBPS: u32 = 320;
@@ -181,7 +183,6 @@ impl Request {
                 ));
             }
         }
-        let hevc = self.codec == Some(pito_codecs::media::Codec::Hevc);
         if self.codec.is_some() && !matches!(container, Container::Mp4 | Container::Mov) {
             return Err(format!(
                 "--codec fits a .mp4 or .mov output, not .{}",
@@ -203,14 +204,10 @@ impl Request {
                 .profile
                 .webp_encoder()
                 .ok_or_else(|| fast_cannot("WebP"))?,
-            Container::Mp4 | Container::Mov if hevc => Encoder::Hevc {
-                rate: match (self.quality, self.exact) {
-                    (Some(qp), true) => pito_codecs::media::Rate::Qp(qp),
-                    (Some(crf), false) => pito_codecs::media::Rate::Crf(crf),
-                    (None, _) => pito_codecs::media::Rate::Qp(HEVC_QP),
-                },
-            },
-            Container::Mp4 | Container::Mov | Container::Mkv => self.profile.encoder(self.quality),
+            Container::Mp4 | Container::Mov if self.codec != Some(Codec::H264) => {
+                Encoder::Hevc { rate: self.rate() }
+            }
+            Container::Mp4 | Container::Mov | Container::Mkv => self.profile.encoder(self.rate()),
         };
         let extension = extension.to_ascii_lowercase();
         if container.animated() && !self.joins.is_empty() {
@@ -233,7 +230,8 @@ impl Request {
                 }
                 Encoder::Hevc { .. } => {
                     return Err(
-                        "tune is an H.264 setting and cannot be used with --codec hevc".into(),
+                        "tune is an H.264 setting: use it with --codec h264 (H.265 is the default)"
+                            .into(),
                     );
                 }
                 Encoder::H264 { .. } if !TUNES.contains(&tune.as_str()) => {
@@ -275,9 +273,7 @@ impl Request {
         if let Some(quality) = self.quality {
             let (minimum, maximum) = match encoder {
                 Encoder::Vp9 { .. } => (0, 63),
-                Encoder::Hevc {
-                    rate: pito_codecs::media::Rate::Qp(_),
-                } => (0, 51),
+                Encoder::Hevc { rate: Rate::Qp(_) } => (0, 51),
                 _ => (1, 51),
             };
             if !(minimum..=maximum).contains(&quality) {
@@ -285,6 +281,11 @@ impl Request {
             }
         }
         Ok((container, encoder))
+    }
+
+    pub fn rate(&self) -> Rate {
+        let q = self.quality;
+        super::profile::rate(q.filter(|_| self.exact), q.filter(|_| !self.exact))
     }
 }
 

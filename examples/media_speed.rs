@@ -21,6 +21,13 @@ type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 const USAGE: &str = "usage: media_speed <file> [auto|cpu|gpu|probe|cuts [n]|spans <h264|vp9> <from-to>...|scale <check> [arg]|frames [auto|cpu] [n]] | media_speed captions";
 
+fn h264() -> ExportOptions {
+    ExportOptions {
+        video: Codec::H264,
+        qp: None,
+        ..ExportOptions::default()
+    }
+}
 fn main() -> ExitCode {
     fail::run("media_speed", run)
 }
@@ -283,7 +290,7 @@ fn run() -> Res<()> {
         &pieces,
         ExportOptions {
             prefs: prefs.clone(),
-            ..ExportOptions::default()
+            ..h264()
         },
         |_| true,
     )?;
@@ -304,7 +311,7 @@ fn run() -> Res<()> {
         ExportOptions {
             prefs: prefs.clone(),
             overlay: Some(Box::new(move |_, _, _| Some(layer.clone()))),
-            ..ExportOptions::default()
+            ..h264()
         },
         |_| true,
     )?;
@@ -413,7 +420,7 @@ fn scale(path: &std::path::Path, what: &str, arg: Option<&str>) -> Res<()> {
                 }],
                 ExportOptions {
                     prefs: prefs.clone(),
-                    ..ExportOptions::default()
+                    ..h264()
                 },
                 |_| true,
             )?;
@@ -492,7 +499,7 @@ fn timed(pieces: &[Piece], video: Codec, what: &str) -> Res<()> {
         ExportOptions {
             video,
             prefs,
-            ..ExportOptions::default()
+            ..h264()
         },
         |_, frames| {
             let mut buf = AudioBuffer::new(48_000, 2);
@@ -636,10 +643,7 @@ fn made_frames(out: &std::path::Path, cpu: bool, count: u64) -> Res<()> {
     let done = export_frames(
         out,
         canvas,
-        ExportOptions {
-            prefs,
-            ..ExportOptions::default()
-        },
+        ExportOptions { prefs, ..h264() },
         |n, spent| {
             if n >= count {
                 return Ok(None);
@@ -1058,7 +1062,7 @@ fn xport(path: &std::path::Path, decode: Choice, encode: Choice, overlay: Option
             } else {
                 Codec::H264
             },
-            ..ExportOptions::default()
+            ..h264()
         },
         |pr| {
             if route.is_empty() {

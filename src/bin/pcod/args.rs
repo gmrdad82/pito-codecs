@@ -12,7 +12,9 @@ use super::extract::{
 };
 use super::picture::{self, Still};
 use super::plan::{AUDIO_KBPS_HIGHEST, AUDIO_KBPS_LOWEST, Declick, Loudness, Request};
-use super::profile::{ANIMATED_FPS, ANIMATED_WIDTH, LIGHT_WEB_CRF, Profile, VP9_LIGHT_WEB_CRF};
+use super::profile::{
+    ANIMATED_FPS, ANIMATED_WIDTH, Encoder, LIGHT_WEB_CRF, Profile, QP, VP9_LIGHT_WEB_CRF,
+};
 use super::raw::is_raw;
 use super::size::Size;
 use super::tracks::Add;
@@ -22,10 +24,10 @@ pub const USAGE: &str = "pcod [OPTIONS] <INPUT> <OUTPUT>\n       pcod <COMMAND>"
 
 pub fn help() -> String {
     format!(
-        "The output's extension picks the container: mp4, mov, mkv (H.264 and AAC), webm (VP9 and Opus), gif or webp (animated, looping, {ANIMATED_WIDTH} px wide at {ANIMATED_FPS} fps by default, or the source's width and rate where smaller). --from and --to cut a window of the input, video and audio in sync, starting at 0: the first frame at or after --from to the last before --to. With no video option the cut copies whole GOPs and re-encodes only the frames at its edges where the container carries the source's codec; a video option re-encodes it all. A .wav output is the audio alone: the first audio track as 16-bit PCM, stereo at the source's rate when it is 44100 or 48000 Hz (else 48000), with --from and --to for a range, --mono, --rate, --declick and --loudness. --declick softens mouth clicks, tongue smacks and lip pops (spikes of 1 to 6 ms well above the audio's own high-passed level) by interpolating across each, light, medium or strong by how far above its surroundings a spike must be, on a video's audio (the video is copied untouched), a WAV or an Opus, with --track N for the stream, before --loudness; --declick-list prints each click's time and level. A .s16 output, or - for stdout, is one audio stream as raw 16-bit little-endian PCM from --from to its end: --track N picks the stream as the container numbers it (the first audio stream by default), --mono mixes it to one channel and --rate resamples it (the stream's own channels and rate by default). A .opus (or .ogg) output is the audio alone as Ogg Opus at 48000 Hz, 64k stereo or 32k with --mono by default, --audio-bitrate KBPS from 16 to 510, with --from, --to, --mono and --loudness. The input is a video file, an animated GIF or a folder of PNG frames in name order (--fps gives their rate). A PNG, JPEG or WebP still to a .webp writes a still WebP (no animation) at the source's size or --size, resized with Lanczos: lossy at --quality 0 to 100 on libwebp's scale (75 by default), or --lossless (VP8L at method 6, as ffmpeg's compression_level 6; fully transparent pixels keep their alpha, not their colour, as libwebp does by default), keeping alpha; to a .png it writes a PNG. A JPEG is turned upright by its EXIF orientation first. probe also reads PNG, JPEG, WebP and GIF files; a GIF's frame rate is 100 over its delay when every delay matches, else the whole or NTSC rate its frames start on to the hundredth of a second or its mean comes within 1% of, else that mean.
-Profiles: balanced (the default) and best are H.264 on the CPU at CRF 20 and 18 on x264's scale; fast is H.264 on the GPU at QP 25, on the CPU where no GPU encoder is found. For .webm, balanced is VP9 at CRF 32 and best at 28 on libvpx's scale.
-Light web: --profile best --crf {LIGHT_WEB_CRF} (.webm: --crf {VP9_LIGHT_WEB_CRF})
---codec hevc writes H.265 in a .mp4 or .mov (Main 8-bit, SDR, tagged hvc1) on the GPU, at --qp 0 to 51, the same QP on every frame (20 by default); where no GPU HEVC encoder is found it writes H.264 at that QP and says why. For example: pcod convert in.mp4 out.mp4 --codec hevc --qp 18 --size 2160p
+        "The output's extension picks the container: mp4 or mov (H.265 and AAC), mkv (H.264 and AAC), webm (VP9 and Opus), gif or webp (animated, looping, {ANIMATED_WIDTH} px wide at {ANIMATED_FPS} fps by default, or the source's width and rate where smaller). --from and --to cut a window of the input, video and audio in sync, starting at 0: the first frame at or after --from to the last before --to. With no video option the cut copies whole GOPs and re-encodes only the frames at its edges where the container carries the source's codec; a video option re-encodes it all. A .wav output is the audio alone: the first audio track as 16-bit PCM, stereo at the source's rate when it is 44100 or 48000 Hz (else 48000), with --from and --to for a range, --mono, --rate, --declick and --loudness. --declick softens mouth clicks, tongue smacks and lip pops (spikes of 1 to 6 ms well above the audio's own high-passed level) by interpolating across each, light, medium or strong by how far above its surroundings a spike must be, on a video's audio (the video is copied untouched), a WAV or an Opus, with --track N for the stream, before --loudness; --declick-list prints each click's time and level. A .s16 output, or - for stdout, is one audio stream as raw 16-bit little-endian PCM from --from to its end: --track N picks the stream as the container numbers it (the first audio stream by default), --mono mixes it to one channel and --rate resamples it (the stream's own channels and rate by default). A .opus (or .ogg) output is the audio alone as Ogg Opus at 48000 Hz, 64k stereo or 32k with --mono by default, --audio-bitrate KBPS from 16 to 510, with --from, --to, --mono and --loudness. The input is a video file, an animated GIF or a folder of PNG frames in name order (--fps gives their rate). A PNG, JPEG or WebP still to a .webp writes a still WebP (no animation) at the source's size or --size, resized with Lanczos: lossy at --quality 0 to 100 on libwebp's scale (75 by default), or --lossless (VP8L at method 6, as ffmpeg's compression_level 6; fully transparent pixels keep their alpha, not their colour, as libwebp does by default), keeping alpha; to a .png it writes a PNG. A JPEG is turned upright by its EXIF orientation first. probe also reads PNG, JPEG, WebP and GIF files; a GIF's frame rate is 100 over its delay when every delay matches, else the whole or NTSC rate its frames start on to the hundredth of a second or its mean comes within 1% of, else that mean.
+Video: a .mp4 or .mov is H.265 by default (Main 8-bit, SDR, tagged hvc1) on the GPU at QP {QP}, the same QP on every frame; --qp N sets another QP (0 to 51). Where no GPU HEVC encoder is found it writes H.264 at that QP and says why. --codec h264 writes H.264 instead, also at QP {QP} unless --qp or --crf is given. For example: pcod convert in.mp4 out.mp4 --qp 20 --size 2160p, or pcod convert in.mp4 out.mp4 --codec h264
+Profiles are speed choices for H.264 (--codec h264 and .mkv): balanced (the default) and best are the CPU encoder at its balanced and quality presets, fast is the GPU encoder (the CPU where none is found); each is QP {QP} unless --qp or --crf (balanced and best, x264's scale) is given. For .webm, balanced is VP9 at CRF 32 and best at 28 on libvpx's scale.
+Light web: --crf {LIGHT_WEB_CRF} (.webm: --crf {VP9_LIGHT_WEB_CRF})
 For screen recordings: --tune animation
 --size takes a width (the height follows the aspect), WxH within 1% of the aspect, or 720p, 1080p, 1440p, 2160p; pcod never stretches a picture.
 Audio is AAC-LC 320k stereo at 48000 Hz, or Opus 128k in .webm; an AAC source is copied when nothing changes its audio. --audio-bitrate KBPS (32–512) sets the rate.
@@ -105,18 +107,18 @@ pub struct ConvertArgs {
     pub fps: Option<(u32, u32)>,
     #[arg(
         long,
-        help = "Quality for balanced and best, on x264's (or libvpx's) scale; with --codec hevc, a constant QP that is one lower on keyframes and one higher on the other frames"
+        help = "A quality scale instead of the exact QP: on H.265, a constant QP one lower on keyframes and one higher on the other frames; on H.264 (balanced or best) x264's scale; on .webm libvpx's scale"
     )]
     pub crf: Option<u8>,
     #[arg(
         long,
-        help = "Quality for fast; with --codec hevc, the exact QP (0 to 51) of every frame [default: 20]"
+        help = "The exact QP of every frame, 0 to 51 (1 to 51 on H.264), on H.265 and with --codec h264 alike [default: 18]"
     )]
     pub qp: Option<u8>,
     #[arg(
         long,
         value_enum,
-        help = "The video codec of a .mp4 or .mov: h264 (the default) or hevc (H.265 Main 8-bit on the GPU, tagged hvc1)"
+        help = "The video codec of a .mp4 or .mov: hevc (the default: H.265 Main 8-bit on the GPU, tagged hvc1) or h264"
     )]
     pub codec: Option<CodecArg>,
     #[arg(
@@ -421,29 +423,15 @@ pub fn options(
             "--crf and --qp both set the quality: give one",
         );
     }
-    let hevc = args.codec == Some(CodecArg::Hevc);
-    if hevc && args.profile.is_some() {
+    let encoder = match checked.settings() {
+        Ok((_, encoder)) => encoder,
+        Err(e) => usage_error(sub, ErrorKind::ValueValidation, e),
+    };
+    if matches!(encoder, Encoder::H264Gpu { .. }) && args.crf.is_some() {
         usage_error(
             sub,
             ErrorKind::ArgumentConflict,
-            "--profile picks an H.264 encoder; --codec hevc takes --qp or --crf",
-        );
-    }
-    if let Err(e) = checked.settings() {
-        usage_error(sub, ErrorKind::ValueValidation, e);
-    }
-    if !hevc && profile == Profile::Fast && args.crf.is_some() {
-        usage_error(
-            sub,
-            ErrorKind::ArgumentConflict,
-            "--crf fits balanced or best; use --qp with fast",
-        );
-    }
-    if !hevc && profile != Profile::Fast && args.qp.is_some() {
-        usage_error(
-            sub,
-            ErrorKind::ArgumentConflict,
-            "--qp fits fast or --codec hevc; use --crf with balanced or best",
+            "--crf fits balanced or best on H.264; use --qp with fast",
         );
     }
     Options {

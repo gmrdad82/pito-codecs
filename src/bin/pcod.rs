@@ -284,12 +284,28 @@ enum Command {
     Encode {
         input: PathBuf,
         output: PathBuf,
-        #[arg(long, value_enum, default_value = "h264")]
+        #[arg(
+            long,
+            value_enum,
+            default_value = "hevc",
+            help = "The video codec: hevc (H.265, the default; H.264 without a GPU HEVC encoder) or h264"
+        )]
         codec: Kind,
         #[arg(long, value_enum, default_value = "gpu")]
         route: Where,
-        #[arg(long, default_value_t = 23)]
-        crf: u8,
+        #[arg(
+            long,
+            conflicts_with = "crf",
+            value_parser = clap::value_parser!(u8).range(0..=51),
+            help = "The exact QP of every frame, 0 to 51 [default: 18]"
+        )]
+        qp: Option<u8>,
+        #[arg(
+            long,
+            value_parser = clap::value_parser!(u8).range(0..=51),
+            help = "A constant rate factor, 0 to 51, instead of the exact QP"
+        )]
+        crf: Option<u8>,
         #[arg(long)]
         threads: Option<usize>,
     },
@@ -344,8 +360,8 @@ enum Command {
         #[arg(
             long,
             value_enum,
-            default_value = "h264",
-            help = "The video codec; HEVC falls back to H.264 without a GPU HEVC encoder"
+            default_value = "hevc",
+            help = "The video codec: hevc (H.265, the default; H.264 without a GPU HEVC encoder) or h264"
         )]
         codec: Kind,
         #[arg(
@@ -357,10 +373,17 @@ enum Command {
         route: Where,
         #[arg(
             long,
-            default_value_t = 18,
-            help = "Quality, 0 to 51, lower is better; 0 is near-lossless, not bit-exact (57 to 68 dB luma PSNR measured, by content and route): pcod's encoders have no lossless mode"
+            conflicts_with = "crf",
+            value_parser = clap::value_parser!(u8).range(0..=51),
+            help = "The exact QP of every frame, 0 to 51, lower is better [default: 18]; 0 is near-lossless, not bit-exact (57 to 68 dB luma PSNR measured, by content and route): pcod's encoders have no lossless mode"
         )]
-        crf: u8,
+        qp: Option<u8>,
+        #[arg(
+            long,
+            value_parser = clap::value_parser!(u8).range(0..=51),
+            help = "A constant rate factor, 0 to 51, instead of the exact QP"
+        )]
+        crf: Option<u8>,
         #[arg(long, help = "PNG decode threads [default: one per core, at most 16]")]
         threads: Option<usize>,
         #[arg(long, help = "Replace an existing output")]
@@ -811,9 +834,18 @@ fn run(command: Command) -> Result<(), Fail> {
             output,
             codec,
             route,
+            qp,
             crf,
             threads,
-        } => encode(&mut out, &input, &output, codec, route, crf, threads),
+        } => encode(
+            &mut out,
+            &input,
+            &output,
+            codec,
+            route,
+            profile::rate(qp, crf),
+            threads,
+        ),
         Command::Frames {
             dir,
             output,
@@ -827,6 +859,7 @@ fn run(command: Command) -> Result<(), Fail> {
             audio_bitrate,
             codec,
             route,
+            qp,
             crf,
             threads,
             force,
@@ -847,7 +880,7 @@ fn run(command: Command) -> Result<(), Fail> {
                 loudness: args::loudness_with(loudness, true_peak, linear),
                 codec: codec.codec(),
                 prefs: route.prefs(),
-                crf,
+                rate: profile::rate(qp, crf),
                 threads: threads_of(threads),
                 overwrite: force,
             },
@@ -1339,7 +1372,7 @@ impl Encoder {
         width: u32,
         height: u32,
         fps: (u32, u32),
-        crf: u8,
+        rate: media::Rate,
         threads: usize,
     ) -> Result<Self, Fail> {
         let e = h264::Encoder::new(h264::EncoderConfig {
@@ -1348,9 +1381,13 @@ impl Encoder {
             fps,
             profile: h264::Profile::High,
             preset: h264::Preset::Balanced,
-            rate: media::Rate::Crf(crf),
+            rate,
             gop: gop_of(fps),
-            b_frames: 2,
+            b_frames: if matches!(rate, media::Rate::Qp(_)) {
+                0
+            } else {
+                2
+            },
             threads,
             bitstream: media::Bitstream::LengthPrefixed,
             sar: (1, 1),
@@ -1359,7 +1396,13 @@ impl Encoder {
         Ok(Encoder::Cpu(Box::new(e)))
     }
 
-    fn gpu(codec: Codec, width: u32, height: u32, fps: (u32, u32), crf: u8) -> Result<Self, Fail> {
+    fn gpu(
+        codec: Codec,
+        width: u32,
+        height: u32,
+        fps: (u32, u32),
+        rate: media::Rate,
+    ) -> Result<Self, Fail> {
         let config = gpu::EncoderConfig {
             width,
             height,
@@ -1369,7 +1412,7 @@ impl Encoder {
             } else {
                 gpu::Profile::High
             },
-            rate: media::Rate::Crf(crf),
+            rate,
             gop: gop_of(fps),
             b_frames: 0,
             bitstream: media::Bitstream::LengthPrefixed,
@@ -1409,7 +1452,7 @@ fn encode(
     output: &Path,
     kind: Kind,
     want: Where,
-    crf: u8,
+    rate: media::Rate,
     threads: Option<usize>,
 ) -> Result<(), Fail> {
     let threads = threads_of(threads);
@@ -1440,7 +1483,7 @@ fn encode(
             tries.push(Codec::H264);
         }
         for codec in tries {
-            match Encoder::gpu(codec, width, height, fps, crf) {
+            match Encoder::gpu(codec, width, height, fps, rate) {
                 Ok(e) => {
                     picked.codec = codec;
                     encoder = Some(e);
@@ -1459,7 +1502,7 @@ fn encode(
                 picked.reasons.push("encoding H.264 on the CPU".to_string());
             }
             picked.codec = Codec::H264;
-            Encoder::cpu(width, height, fps, crf, threads)?
+            Encoder::cpu(width, height, fps, rate, threads)?
         }
     };
     notes(out, &picked.reasons)?;
