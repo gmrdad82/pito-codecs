@@ -107,6 +107,7 @@ required-features = ["media", "h264", "hevc", "aac", "mp4", "gpu", "filter", "mk
 
 [[example]]
 name = "record_refs"
+test = true
 required-features = ["cli", "av1", "mp3"]
 
 [[example]]

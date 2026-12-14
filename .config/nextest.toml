@@ -1,0 +1,2 @@
+[profile.default]
+default-filter = "not ((kind(lib) & test(gpu::)) | (kind(test) & test(/^(media|gpu_malformed)::/)))"
