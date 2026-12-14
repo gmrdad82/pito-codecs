@@ -2,7 +2,6 @@
 
 use crate::testref;
 
-#[allow(dead_code)]
 use crate::pcod_refs as refs;
 
 use std::fs;

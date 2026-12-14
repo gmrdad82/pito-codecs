@@ -33,7 +33,7 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 
 ## How work goes
 
-- `main` is the trunk. Each piece of work gets its own branch (a plan's pieces are `dispatch/<id>-<slug>`) in its own git worktree, never in the main checkout. Commit signed and staged by name, then merge into `main` locally with a merge commit named `Merge <branch>: <what it does>`. Every merge bumps the patch version in that merge: `version` in `Cargo.toml`, a `## vX.Y.Z — YYYY-MM-DD` section at the top of `CHANGELOG.md`, the README's `--tag vX.Y.Z` pins, the `pcod X.Y.Z:` line in `docs/site/guides/pcod.md` and the `tag = "vX.Y.Z"` in `docs/site/guides/replacing-outside-crates.md`, then `cargo nextest run --all-targets -E 'test(/^readme::/)'` (it also moves `Cargo.lock`), committed signed and staged by name, and the signed tag `git tag -s vX.Y.Z -m "pcod X.Y.Z"` on it. The merge does not push; a release does (Releases).
+- `main` is the trunk. Each piece of work gets its own branch (a plan's pieces are `dispatch/<id>-<slug>`) in its own git worktree, never in the main checkout. Commit signed and staged by name, then merge into `main` locally with a merge commit named `Merge <branch>: <what it does>`. Every merge bumps the patch version in that merge: `version` in `Cargo.toml`, a `## vX.Y.Z — YYYY-MM-DD` section at the top of `CHANGELOG.md`, the README's `--tag vX.Y.Z` pins, the `pcod X.Y.Z:` line in `docs/site/guides/pcod.md` and the `tag = "vX.Y.Z"` in `docs/site/guides/replacing-outside-crates.md`, then `cargo nextest run --test main -E 'test(/^readme::/)'` (it also moves `Cargo.lock`), committed signed and staged by name, and the signed tag `git tag -s vX.Y.Z -m "pcod X.Y.Z"` on it. The merge does not push; a release does (Releases).
 - Work another repo needs is not written from here: it goes to that repo as a plan.
 - Quick-check and commit as you go.
 
@@ -54,7 +54,7 @@ AGENTS.md and CLAUDE.md hold the rules; they are git-ignored, so a fresh worktre
 | `bin/gate --fast` | the public quick check: `cargo fmt`, clippy with warnings denied (all features, feature subsets, Windows, macOS and Linux ARM when their std is installed), then the tests of what changed against `main` |
 | `bin/gate --lint` | only the fmt and clippy runs |
 | `bin/gate` | the same with every test, then `cargo build --release` |
-| `cargo nextest run --all-targets -E 'test(/^<test file>::/)'` | one integration test file's tests, e.g. `test(/^skill::/)`, in the dev profile |
+| `cargo nextest run --test main --ignore-default-filter -E 'test(/^<test file>::/)'` | one integration test file's tests, e.g. `test(/^skill::/)`, in the dev profile; `--ignore-default-filter` keeps the GPU suites (`media`, `gpu_malformed`) reachable |
 | `cargo build --release --locked --bin pcod` | build pcod into `target/release/pcod` |
 | `pcod --help`, `pcod <command> --help` | the CLI's source of truth; bare `pcod` prints one line per command |
 | `bin/smoke [pcod]` | end to end on a built pcod: synth, probe, decode on both routes, encode, one-line failures |
@@ -102,7 +102,7 @@ Run from the main checkout, on `main`, each step in the foreground until it exit
 
 1. **A codec, container or filter in `src/`** → edit it with its tests beside it or in `tests/<area>.rs`, compare against `tests/refs`, iterate with the single-file nextest line, then the quick check.
 2. **A new format or feature** → its own feature in `Cargo.toml` (in `default`, and in `cli` when pcod uses it), its tests and references, its `NOTICE` and `INSPIRATION.md` entries, a `CHANGELOG.md` line.
-3. **A pcod command, flag or message** → `src/bin/pcod/`, then `skills/pcod/`, `docs/site/` and the README where they name it, then the `skill` and `pcod` tests (`test(/^(skill|pcod)::/)`).
+3. **A pcod command, flag or message** → `src/bin/pcod/`, then `skills/pcod/`, `docs/site/` and the README where they name it, then the `skill` and `pcod` tests (`--test main -E 'test(/^(skill|pcod)::/)'`).
 4. **A GPU route** → `src/gpu/<backend>`, headless, the VA-API size guard kept, a fallback or a report on failure; the GPU suite runs only when asked, and at a release.
 5. **README, docs or a `bin/` script** → `bin/gate --fast` runs `readme` for the README and `no_ffmpeg` for `bin/`; `docs/site` has no test of its own.
 6. **A speed claim** → time it on a quiet machine against a baseline from the same run, then `bench`; never from a contended run.

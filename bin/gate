@@ -59,7 +59,7 @@ if [ "$fast" -eq 1 ]; then
     while IFS= read -r file; do
         [ -n "$file" ] || continue
         case "$file" in
-            Cargo.toml|Cargo.lock|build.rs|rust-toolchain*|.cargo/*|.config/*|bin/gate|src/*|examples/*|tests/fixtures/*|tests/refs/*)
+            Cargo.toml|Cargo.lock|build.rs|rust-toolchain*|.cargo/*|.config/*|bin/gate|src/*|examples/*|tests/fixtures/*|tests/refs/*|tests/main.rs)
                 scope=all
                 break
                 ;;
@@ -90,7 +90,7 @@ if [ "$fast" -eq 1 ]; then
         some)
             expr="$(printf '%s | ' "${filters[@]}")"
             echo "gate: running the tests of what changed against main"
-            run_tests --all-targets -E "${expr% | }"
+            run_tests --test main -E "binary(main) & (${expr% | })"
             ;;
         none)
             echo "gate: nothing changed against main has tests; none run"

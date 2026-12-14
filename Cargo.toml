@@ -125,7 +125,6 @@ required-features = ["media", "h264", "hevc", "aac", "mp4", "gpu", "filter", "mk
 
 [[test]]
 name = "main"
-path = "tests/main.rs"
 
 [[bin]]
 name = "pcod"
