@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.3.9 — 2026-12-14
+
+### Changed
+
+- Every integration test builds into one test binary, and tests build in the dev profile with line numbers kept. `.config/tests.toml` lists the VA-API suites and the paths whose change needs no test run; `bin/gate --lint` runs only fmt and clippy.
+
 ## v5.3.8 — 2026-12-12
 
 ### Changed
