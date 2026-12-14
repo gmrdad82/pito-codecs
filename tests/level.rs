@@ -10,8 +10,7 @@
     feature = "vp9"
 ))]
 
-#[path = "../src/testref.rs"]
-mod testref;
+use crate::testref;
 
 use std::path::Path;
 

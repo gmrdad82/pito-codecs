@@ -11,8 +11,7 @@
     feature = "opus"
 ))]
 
-#[path = "../src/testref.rs"]
-mod testref;
+use crate::testref;
 
 #[path = "../src/media/refs.rs"]
 mod refs;

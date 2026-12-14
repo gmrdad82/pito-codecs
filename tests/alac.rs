@@ -2,8 +2,7 @@
 
 #[path = "../src/alac/refs.rs"]
 mod refs;
-#[path = "../src/testref.rs"]
-mod testref;
+use crate::testref;
 
 use std::path::{Path, PathBuf};
 

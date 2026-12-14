@@ -10,8 +10,7 @@
     feature = "vp9"
 ))]
 
-#[path = "../src/testref.rs"]
-mod testref;
+use crate::testref;
 
 #[allow(dead_code)]
 #[path = "../src/vp9/refs_alpha.rs"]

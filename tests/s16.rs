@@ -11,8 +11,7 @@
     feature = "ac3"
 ))]
 
-#[path = "../src/testref.rs"]
-mod testref;
+use crate::testref;
 
 #[allow(dead_code)]
 #[path = "../src/s16/refs.rs"]
