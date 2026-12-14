@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::profile::{Encoder, GIF_MAX_FPS, Profile};
+use super::profile::{Encoder, GIF_MAX_FPS, HEVC_QP, Profile};
 use super::size::Size;
 
 pub const AAC_KBPS: u32 = 320;
@@ -110,6 +110,8 @@ pub struct Request {
     pub size: Option<Size>,
     pub fps: Option<(u32, u32)>,
     pub quality: Option<u8>,
+    pub codec: Option<pito_codecs::media::Codec>,
+    pub exact: bool,
     pub tune: Option<String>,
     pub overwrite: bool,
     pub loudness: Option<Loudness>,
@@ -130,6 +132,8 @@ impl Request {
             size: None,
             fps: None,
             quality: None,
+            codec: None,
+            exact: false,
             tune: None,
             overwrite: false,
             loudness: None,
@@ -177,6 +181,13 @@ impl Request {
                 ));
             }
         }
+        let hevc = self.codec == Some(pito_codecs::media::Codec::Hevc);
+        if self.codec.is_some() && !matches!(container, Container::Mp4 | Container::Mov) {
+            return Err(format!(
+                "--codec fits a .mp4 or .mov output, not .{}",
+                extension.to_ascii_lowercase()
+            ));
+        }
         let fast_cannot =
             |format: &str| format!("fast cannot write {format}: use balanced or best");
         let encoder = match container {
@@ -192,6 +203,13 @@ impl Request {
                 .profile
                 .webp_encoder()
                 .ok_or_else(|| fast_cannot("WebP"))?,
+            Container::Mp4 | Container::Mov if hevc => Encoder::Hevc {
+                rate: match (self.quality, self.exact) {
+                    (Some(qp), true) => pito_codecs::media::Rate::Qp(qp),
+                    (Some(crf), false) => pito_codecs::media::Rate::Crf(crf),
+                    (None, _) => pito_codecs::media::Rate::Qp(HEVC_QP),
+                },
+            },
             Container::Mp4 | Container::Mov | Container::Mkv => self.profile.encoder(self.quality),
         };
         let extension = extension.to_ascii_lowercase();
@@ -212,6 +230,11 @@ impl Request {
                 }
                 Encoder::H264Gpu { .. } => {
                     return Err("tune is an H.264 setting: use it with balanced or best".into());
+                }
+                Encoder::Hevc { .. } => {
+                    return Err(
+                        "tune is an H.264 setting and cannot be used with --codec hevc".into(),
+                    );
                 }
                 Encoder::H264 { .. } if !TUNES.contains(&tune.as_str()) => {
                     return Err(format!("unknown tune {tune:?}: use {}", TUNES.join(", ")));
@@ -250,10 +273,12 @@ impl Request {
             );
         }
         if let Some(quality) = self.quality {
-            let (minimum, maximum) = if matches!(encoder, Encoder::Vp9 { .. }) {
-                (0, 63)
-            } else {
-                (1, 51)
+            let (minimum, maximum) = match encoder {
+                Encoder::Vp9 { .. } => (0, 63),
+                Encoder::Hevc {
+                    rate: pito_codecs::media::Rate::Qp(_),
+                } => (0, 51),
+                _ => (1, 51),
             };
             if !(minimum..=maximum).contains(&quality) {
                 return Err(format!("quality {quality} is outside {minimum}–{maximum}"));

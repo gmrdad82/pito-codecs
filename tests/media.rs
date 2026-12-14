@@ -925,7 +925,7 @@ fn steady(told: &[f32], name: &str) {
     }
 }
 
-fn picture(n: u64, size: (u32, u32), spent: Option<Frame>) -> Frame {
+pub(crate) fn picture(n: u64, size: (u32, u32), spent: Option<Frame>) -> Frame {
     let mut f = spent.unwrap_or_else(|| {
         Frame::new(
             PixelFormat::Yuv420p8,

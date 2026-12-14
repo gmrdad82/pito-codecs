@@ -10,6 +10,7 @@ mod alac;
 mod alpha;
 mod api_paths;
 mod bombs;
+mod convert_hevc;
 mod gpu_malformed;
 mod join;
 mod level;

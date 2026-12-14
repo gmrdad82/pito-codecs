@@ -10,6 +10,7 @@ mod intra;
 mod mvpred;
 mod pel;
 mod picture;
+mod qp;
 mod simd;
 mod slicedec;
 #[rustfmt::skip]
@@ -24,6 +25,8 @@ mod transform;
 
 pub use decoder::Decoder;
 pub use hvcc::Hvcc;
+#[doc(hidden)]
+pub use qp::slice_qps;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColorInfo {

@@ -702,10 +702,20 @@ fn join_options(
             animation,
         ))
     };
-    let choice = if request.profile == Profile::Fast {
+    let hevc = request.codec == Some(media::Codec::Hevc);
+    let choice = if request.profile == Profile::Fast || hevc {
         media::Choice::Gpu
     } else {
         media::Choice::Cpu
+    };
+    let (crf, qp) = match request.settings()?.1 {
+        Encoder::Hevc {
+            rate: media::Rate::Qp(qp),
+        } => (crf, Some(qp)),
+        Encoder::Hevc {
+            rate: media::Rate::Crf(c),
+        } => (c, None),
+        _ => (crf, None),
     };
     Ok(media::JoinOptions {
         encode,
@@ -713,10 +723,13 @@ fn join_options(
         fps: request.fps,
         video: if webm {
             media::Codec::Vp9
+        } else if hevc {
+            media::Codec::Hevc
         } else {
             media::Codec::H264
         },
         crf,
+        qp,
         audio_kbps: request.audio_bitrate,
         prefs: media::Prefs {
             encode: choice,
@@ -794,19 +807,23 @@ fn cut_prefs(media: &Media) -> media::Prefs {
     }
 }
 
-fn cut_encoder(made: &media::Cut, crf: u8) -> (manifest::Encoder, Option<manifest::Quality>) {
+fn cut_encoder(
+    made: &media::Cut,
+    crf: u8,
+    qp: Option<u8>,
+) -> (manifest::Encoder, Option<manifest::Quality>) {
     let codec = made.video.to_string().to_ascii_lowercase().replace('.', "");
     if made.encoded == 0 {
         return (Encoder::Copy { codec }.manifest(), None);
     }
-    let crf = if made.smart {
-        crf.saturating_sub(2)
-    } else {
-        crf
+    let q = match qp {
+        Some(qp) => qp,
+        None if made.smart => crf.saturating_sub(2),
+        None => crf,
     };
     let (encoder, settings, quality) = match (made.video, made.route) {
         (media::Codec::Vp9, _) => {
-            let vp9 = (u32::from(crf) * 7 / 4).min(63);
+            let vp9 = (u32::from(q) * 7 / 4).min(63);
             (
                 "vp9",
                 vec![("crf", vp9.into())],
@@ -815,8 +832,13 @@ fn cut_encoder(made: &media::Cut, crf: u8) -> (manifest::Encoder, Option<manifes
         }
         (media::Codec::H264, media::Route::Gpu) => (
             "h264_gpu",
-            vec![("qp", crf.into())],
-            manifest::Quality::Qp(u32::from(crf)),
+            vec![("qp", q.into())],
+            manifest::Quality::Qp(u32::from(q)),
+        ),
+        (media::Codec::H264, _) if qp.is_some() => (
+            "h264",
+            vec![("qp", q.into())],
+            manifest::Quality::Qp(u32::from(q)),
         ),
         (media::Codec::H264, _) => (
             "h264",
@@ -825,14 +847,14 @@ fn cut_encoder(made: &media::Cut, crf: u8) -> (manifest::Encoder, Option<manifes
                     "preset",
                     if made.smart { "speed" } else { "balanced" }.into(),
                 ),
-                ("crf", crf.into()),
+                ("crf", q.into()),
             ],
-            manifest::Quality::Crf(u32::from(crf)),
+            manifest::Quality::Crf(u32::from(q)),
         ),
         (media::Codec::Hevc, _) => (
             "hevc_gpu",
-            vec![("qp", crf.into())],
-            manifest::Quality::Qp(u32::from(crf)),
+            vec![("qp", q.into())],
+            manifest::Quality::Qp(u32::from(q)),
         ),
         _ => return (Encoder::Copy { codec }.manifest(), None),
     };
@@ -930,7 +952,7 @@ fn ranged(
     if !opts.encode {
         opts.prefs = cut_prefs(media);
     }
-    let crf = opts.crf;
+    let (crf, qp) = (opts.crf, opts.qp);
     let part = partial(&request.output)?;
     *partial_path = Some(part.clone());
     let progress = Progress::new(options.progress);
@@ -975,7 +997,7 @@ fn ranged(
         }
         return Ok(lines.join("\n"));
     }
-    let (encoder, quality) = cut_encoder(&made, crf);
+    let (encoder, quality) = cut_encoder(&made, crf, qp);
     let audio = match made.audio {
         media::JoinAudio::Silent => None,
         media::JoinAudio::Copied => Some(Audio::Copy {
@@ -1330,6 +1352,10 @@ pub fn profiles() -> String {
         }
     }
     lines.push(format!(
+        "--codec hevc (.mp4, .mov): H.265 Main 8-bit on the GPU (VA-API, NVENC, VideoToolbox), QP {} on every frame; H.264 at that QP where no GPU HEVC encoder is found",
+        super::profile::HEVC_QP
+    ));
+    lines.push(format!(
         ".gif and .webp: {ANIMATED_WIDTH} px wide at {ANIMATED_FPS} fps by default, or the source's width and rate where smaller; --size and --fps set them"
     ));
     lines.push(format!(
@@ -1433,34 +1459,34 @@ mod tests {
 
     #[test]
     fn the_manifest_names_the_encoder_that_made_the_edges() {
-        let (e, q) = cut_encoder(&made(media::Codec::Hevc, media::Route::Gpu, 0), 12);
+        let (e, q) = cut_encoder(&made(media::Codec::Hevc, media::Route::Gpu, 0), 12, None);
         assert_eq!(e.encoder, "copy");
         assert_eq!(e.codec.as_deref(), Some("hevc"));
         assert!(e.settings.is_empty());
         assert_eq!(q, None);
-        let (e, q) = cut_encoder(&made(media::Codec::Hevc, media::Route::Gpu, 12), 12);
+        let (e, q) = cut_encoder(&made(media::Codec::Hevc, media::Route::Gpu, 12), 12, None);
         assert_eq!(e.encoder, "hevc_gpu");
         assert_eq!(q, Some(manifest::Quality::Qp(10)));
-        let (e, q) = cut_encoder(&made(media::Codec::H264, media::Route::Gpu, 36), 20);
+        let (e, q) = cut_encoder(&made(media::Codec::H264, media::Route::Gpu, 36), 20, None);
         assert_eq!(e.encoder, "h264_gpu");
         assert_eq!(q, Some(manifest::Quality::Qp(18)));
-        let (e, q) = cut_encoder(&made(media::Codec::Av1, media::Route::Cpu, 36), 20);
+        let (e, q) = cut_encoder(&made(media::Codec::Av1, media::Route::Cpu, 36), 20, None);
         assert_eq!(e.encoder, "copy");
         assert_eq!(q, None);
     }
 
     #[test]
     fn smart_edges_report_the_speed_preset_and_the_edge_crf() {
-        let (e, q) = cut_encoder(&made(media::Codec::H264, media::Route::Cpu, 12), 18);
+        let (e, q) = cut_encoder(&made(media::Codec::H264, media::Route::Cpu, 12), 18, None);
         assert_eq!(e.encoder, "h264");
         assert_eq!(setting(&e, "preset"), "\"speed\"");
         assert_eq!(setting(&e, "crf"), "16");
         assert_eq!(q, Some(manifest::Quality::Crf(16)));
-        let (e, q) = cut_encoder(&made(media::Codec::Vp9, media::Route::Cpu, 12), 18);
+        let (e, q) = cut_encoder(&made(media::Codec::Vp9, media::Route::Cpu, 12), 18, None);
         assert_eq!(e.encoder, "vp9");
         assert_eq!(setting(&e, "crf"), "28");
         assert_eq!(q, Some(manifest::Quality::Crf(28)));
-        let (_, q) = cut_encoder(&made(media::Codec::H264, media::Route::Cpu, 12), 1);
+        let (_, q) = cut_encoder(&made(media::Codec::H264, media::Route::Cpu, 12), 1, None);
         assert_eq!(
             q,
             Some(manifest::Quality::Crf(0)),
@@ -1475,11 +1501,11 @@ mod tests {
             smart: false,
             ..made(video, media::Route::Cpu, 36)
         };
-        let (e, q) = cut_encoder(&whole(media::Codec::H264), 18);
+        let (e, q) = cut_encoder(&whole(media::Codec::H264), 18, None);
         assert_eq!(setting(&e, "preset"), "\"balanced\"");
         assert_eq!(setting(&e, "crf"), "18");
         assert_eq!(q, Some(manifest::Quality::Crf(18)));
-        let (e, q) = cut_encoder(&whole(media::Codec::Vp9), 40);
+        let (e, q) = cut_encoder(&whole(media::Codec::Vp9), 40, None);
         assert_eq!(setting(&e, "crf"), "63", "VP9's scale stops at 63");
         assert_eq!(q, Some(manifest::Quality::Crf(63)));
     }
