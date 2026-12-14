@@ -48,7 +48,7 @@ pcod probe clip.mp4 --json
 - A `note` line says pcod did something other than what was asked, such as the GPU failing and the CPU taking over, or a cut re-encoding its whole window. Pass it on.
 - pcod reads 8-bit 4:2:0 progressive H.264 and 8 or 10-bit 4:2:0 HEVC, VP9 and AV1. Any other variant (10-bit H.264, 4:2:2 or 4:4:4, interlaced H.264) and audio such as DTS or TrueHD is refused by name. Report it; no flag changes that.
 - A file whose header claims an absurd size is refused with one line naming it: a PNG, JPEG, WebP or GIF over 268435456 pixels, and a video whose stated, shown or written picture is over that. Report it; the file is damaged or hostile.
-- Quality by intent: `--profile fast` for a draft, the default `balanced`, `--profile best` for a keeper. Add `--crf` (balanced, best) or `--qp` (fast) only for a size or quality target; mixing them is a usage error. `--codec hevc --qp N` writes H.265 at the exact QP N on every frame.
+- A `.mp4` or `.mov` is H.265 at QP 18 on every frame by default. `--qp N` sets another exact QP and `--crf N` a quality scale instead (mixing them is a usage error); `--codec h264` writes H.264, also at QP 18 unless asked. `--profile fast`, `balanced` (the default) or `best` picks the H.264 encoder's speed.
 
 ## Probe
 

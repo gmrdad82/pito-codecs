@@ -31,6 +31,14 @@ use pito_codecs::{h264, mkv, mp4};
 use refs::AREA;
 use testref::{AudioCodec, Clip, Digest, Picture, Refs, Sound, VideoCodec};
 
+fn h264_export() -> ExportOptions {
+    ExportOptions {
+        video: Codec::H264,
+        qp: None,
+        ..ExportOptions::default()
+    }
+}
+
 fn dir() -> PathBuf {
     testref::scratch(AREA)
 }
@@ -764,7 +772,7 @@ fn a_three_piece_export_with_a_repeat_smart_cuts_to_the_frame_on_every_route() {
             &pieces,
             ExportOptions {
                 prefs,
-                ..ExportOptions::default()
+                ..h264_export()
             },
             |_| {
                 stages += 1;
@@ -902,7 +910,7 @@ fn an_export_ending_on_a_copied_gop_lasts_to_its_last_frame_in_the_headers() {
             &pieces,
             ExportOptions {
                 prefs,
-                ..ExportOptions::default()
+                ..h264_export()
             },
             |_| true,
         )
@@ -970,7 +978,7 @@ fn caller_made_frames_export_at_their_size_with_sample_exact_audio() {
     let done = export_frames(
         &out,
         canvas,
-        ExportOptions::default(),
+        h264_export(),
         |n, spent| Ok((n < count).then(|| VideoFrame::Cpu(picture(n, size, spent)))),
         |upto, frames| {
             asked.push((upto, frames));
@@ -1005,7 +1013,7 @@ fn caller_made_frames_export_at_their_size_with_sample_exact_audio() {
     let wrong = export_frames(
         &out,
         canvas,
-        ExportOptions::default(),
+        h264_export(),
         |n, _| {
             let s = if n == 7 { (352, 240) } else { size };
             Ok((n < 20).then(|| VideoFrame::Cpu(picture(n, s, None))))
@@ -1042,7 +1050,7 @@ fn a_premixed_export_keeps_its_tone_whole_and_sample_exact_on_every_route() {
             &pieces,
             ExportOptions {
                 prefs,
-                ..ExportOptions::default()
+                ..h264_export()
             },
             |piece, frames| {
                 asked.push((piece, frames));
@@ -1078,7 +1086,7 @@ fn a_premixed_export_keeps_its_tone_whole_and_sample_exact_on_every_route() {
     let short = export_with_audio(
         &out,
         &pieces,
-        ExportOptions::default(),
+        h264_export(),
         |piece, frames| Ok(bad(if piece == 1 { frames - 1 } else { frames })),
         |_| true,
     )
@@ -1087,7 +1095,7 @@ fn a_premixed_export_keeps_its_tone_whole_and_sample_exact_on_every_route() {
     let nan = export_with_audio(
         &out,
         &pieces,
-        ExportOptions::default(),
+        h264_export(),
         |piece, frames| {
             let mut buf = bad(frames);
             if piece == 2 {
@@ -1124,7 +1132,7 @@ fn an_export_with_an_overlay_re_encodes_and_paints_every_frame_on_every_route() 
                 video: Codec::Hevc,
                 prefs,
                 overlay: Some(Box::new(move |_, _, _| Some(red.clone()))),
-                ..ExportOptions::default()
+                ..h264_export()
             },
             |_| true,
         )
@@ -1172,7 +1180,7 @@ fn adoption_through_every_available_route() {
             &pieces,
             ExportOptions {
                 prefs,
-                ..ExportOptions::default()
+                ..h264_export()
             },
             |_| true,
         )
@@ -1877,7 +1885,7 @@ fn three_hundred_short_cuts_join_without_drift_on_every_route() {
             &pieces,
             ExportOptions {
                 prefs,
-                ..ExportOptions::default()
+                ..h264_export()
             },
             |p| {
                 told.push(p.done);
@@ -2246,7 +2254,7 @@ fn a_vp9_cut_copies_its_middles_bit_exact_into_vp09_and_encodes_only_its_heads()
     };
     let opts = || ExportOptions {
         video: Codec::Vp9,
-        ..ExportOptions::default()
+        ..h264_export()
     };
     let done = export_with_audio(&out, &pieces, opts(), silent, |_| true).unwrap();
     assert!(done.smart, "{:?}", done.reasons);
@@ -2454,7 +2462,7 @@ fn a_file_that_starts_late_counts_every_time_from_its_start() {
             }],
             ExportOptions {
                 prefs: prefs.clone(),
-                ..ExportOptions::default()
+                ..h264_export()
             },
             |_| true,
         )
@@ -2965,7 +2973,7 @@ fn every_open_says(path: &Path, want: &str) {
         path.file_name().unwrap().to_string_lossy()
     ));
     assert_eq!(
-        said(export(&out, &[piece], ExportOptions::default(), |_| true)),
+        said(export(&out, &[piece], h264_export(), |_| true)),
         want,
         "{name}"
     );
@@ -3198,7 +3206,7 @@ fn an_mp4_whose_first_box_is_442_bytes_is_no_mpeg_ps() {
             fps: (30, 1),
             frames: Some(30),
         },
-        ExportOptions::default(),
+        h264_export(),
         |n, spent| Ok((n < 30).then(|| VideoFrame::Cpu(picture(n, size, spent)))),
         |_, frames| {
             let mut buf = AudioBuffer::new(48_000, 2);
@@ -3264,7 +3272,7 @@ fn foreign_audio() -> &'static Path {
         export_frames(
             &src,
             canvas,
-            ExportOptions::default(),
+            h264_export(),
             |n, spent| Ok((n < 30).then(|| VideoFrame::Cpu(picture(n, size, spent)))),
             |_, frames| {
                 let mut buf = AudioBuffer::new(48_000, 2);
@@ -3377,15 +3385,10 @@ fn an_audio_track_no_decoder_reads_is_named_on_every_path_and_a_muted_one_is_ski
     };
     let out = dir().join("foreign-audio-export.mp4");
     let _ = std::fs::remove_file(&out);
-    either(said(export(
-        &out,
-        &[piece()],
-        ExportOptions::default(),
-        |_| true,
-    )));
+    either(said(export(&out, &[piece()], h264_export(), |_| true)));
     let opts = ExportOptions {
         audio_gains: muted.to_vec(),
-        ..ExportOptions::default()
+        ..h264_export()
     };
     let done = export(&out, &[piece()], opts, |_| true).unwrap();
     assert!(done.frames > 0);
@@ -3412,7 +3415,7 @@ fn export_refuses_a_gained_track_no_decoder_reads_before_any_work() {
     let mut told = 0;
     let opts = ExportOptions {
         audio_gains: vec![1.0, 0.5, 0.0],
-        ..ExportOptions::default()
+        ..h264_export()
     };
     assert_eq!(
         said(export(&out, &long, opts, |_| {
@@ -3437,7 +3440,7 @@ fn export_refuses_a_gained_track_no_decoder_reads_before_any_work() {
         .collect();
     let opts = ExportOptions {
         audio_gains: vec![1.0, 0.0, 0.7],
-        ..ExportOptions::default()
+        ..h264_export()
     };
     assert_eq!(
         said(export(&out, &both, opts, |_| {
@@ -3458,7 +3461,7 @@ fn export_refuses_a_gained_track_no_decoder_reads_before_any_work() {
     let done = export_with_audio(
         &premixed,
         &long[..2],
-        ExportOptions::default(),
+        h264_export(),
         |_, frames| {
             let mut buf = AudioBuffer::new(48_000, 2);
             buf.samples = (0..frames).flat_map(|k| [tone(k), tone(k)]).collect();
@@ -3532,7 +3535,7 @@ fn a_10_bit_4_2_2_h264_exports_when_every_part_is_copied_and_is_refused_by_file_
         from: 0.0,
         to: whole,
     };
-    let done = export(&out, &[piece], ExportOptions::default(), |_| true).unwrap();
+    let done = export(&out, &[piece], h264_export(), |_| true).unwrap();
     assert!(done.smart);
     assert_eq!(done.encoded, 0);
     assert!(done.copied > 0);
@@ -3553,7 +3556,7 @@ fn a_10_bit_4_2_2_h264_exports_when_every_part_is_copied_and_is_refused_by_file_
             to: 0.6,
         },
     ];
-    let e = said(export(&out, &pieces, ExportOptions::default(), |_| true));
+    let e = said(export(&out, &pieces, h264_export(), |_| true));
     assert_eq!(
         e,
         format!(
@@ -3570,7 +3573,7 @@ fn a_10_bit_4_2_2_h264_exports_when_every_part_is_copied_and_is_refused_by_file_
         to: 0.6,
     };
     assert_eq!(
-        said(export(&out, &[piece], ExportOptions::default(), |_| true)),
+        said(export(&out, &[piece], h264_export(), |_| true)),
         "unsupported: 10-bit 4:2:2 H.264 video is not supported"
     );
     assert!(!out.exists());
@@ -3585,7 +3588,7 @@ fn a_vp9_our_encoder_cannot_splice_is_re_encoded_whole_even_on_gop_bounds() {
     assert!(p.video_native(), "{}", p.video_variant());
     let opts = || ExportOptions {
         video: Codec::Vp9,
-        ..ExportOptions::default()
+        ..h264_export()
     };
     for (name, from, to, frames) in [("gops", 0.0, 20.0 / 30.0, 20), ("cut", 0.1, 0.6, 15)] {
         let out = dir().join(format!("vp9-profile2-{name}.webm"));

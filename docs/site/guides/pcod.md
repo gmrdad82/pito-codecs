@@ -23,7 +23,7 @@ pcod 5.3.10: video, audio and image codecs in pure Rust, on the CPU and the GPU,
   pcod synth <output> --size --fps --duration   write a test video: colour bars, a frame counter, a moving box and tones
   pcod spectrum <file> <out.png>                draw an audio track's spectrogram as a PNG
   pcod decode <file> [--route cpu|gpu]          decode the whole video track and report the speed
-  pcod encode <input> <output> [--codec hevc]   decode, encode and mux an MP4, copying the audio
+  pcod encode <input> <output> [--codec h264]   decode, encode and mux an MP4, copying the audio
   pcod frames <dir> <output> --fps <fps>        encode a folder of PNG frames and an optional WAV into an MP4
   pcod stills <file> --out <dir>|--sheet <png>  write stills, frame ranges or one contact sheet
   pcod filmstrip <file> <output> [--every <t>]  draw tiles of a video on a cadence into one image
@@ -41,9 +41,9 @@ The outputs below are from a 10-second 1080p60 H.264 clip cut from NASA's public
 `pcod <input> <output>` converts a video file, or a folder of PNG frames, into the container its output's extension names, with sensible settings and nothing else to learn. `pcod convert <input> <output>` is the same command spelled out.
 
 ```sh
-pcod master.mov site.mp4 --profile best --crf 23    # a light H.264 for the web
+pcod master.mov site.mp4 --crf 23                   # a light H.265 for the web
 pcod master.mov hero.webm --size 1080p             # VP9 at 1080p
-pcod recording.mkv draft.mp4 --profile fast        # a quick draft on the GPU
+pcod recording.mkv draft.mp4 --qp 26               # a quick, small draft on the GPU
 pcod clip.mp4 readme.gif --size 640 --fps 12       # a looping README GIF
 pcod clip.mp4 readme.webp                          # an animated WebP
 pcod frames/ trailer.webm --fps 60                 # PNG frames to a transparent WebM
@@ -55,9 +55,9 @@ pcod phone.mp4 engine.wav --from 0:12 --to 0:20     # eight seconds of the audio
 pcod mix.wav master.wav --loudness -14 --linear     # -14 LUFS, the dynamics kept
 ```
 
-- **Containers.** `mp4`, `mov` and `mkv` get H.264 and AAC, `webm` gets VP9 and Opus, `gif` and `webp` are animated and loop forever, with no audio. Every video output is limited-range BT.709 and tagged so: BT.601, full-range and untagged sources are converted (untagged is read as BT.709), rotation and non-square pixels are applied.
-- **Profiles.** `balanced` (the default) and `best` are our H.264 encoder on the CPU at quality settings matched to x264's medium CRF 20 and slow CRF 18, measured by SSIM; `fast` is H.264 on the GPU (VA-API, NVENC, VideoToolbox) at QP 25, and on the CPU where no GPU encoder is found, saying why. For `.webm`, balanced matches libvpx-vp9 at CRF 32 and best at CRF 28. `--crf` takes x264's numbers (libvpx's for `.webm`) and goes with balanced and best, `--qp` with fast. `pcod profiles` lists them all.
-- **H.265.** `--codec hevc` writes H.265 into a `.mp4` or `.mov` on the GPU (VA-API, NVENC, VideoToolbox): Main profile, 8-bit 4:2:0, SDR BT.709, tagged `hvc1` so browsers and YouTube play it. `--qp` (0 to 51, 20 by default) is a constant QP, the same on keyframes and every other frame; `--crf` sets one lower on keyframes and one higher on the rest, and the two together are refused. Where no GPU HEVC encoder is found it writes H.264 at the same QP, saying why. It takes every other convert option (`--size`, `--fps`, `--from`/`--to`, `--loudness`, `--declick`, `--progress`, the audio options); `--profile` and `--tune` are H.264 settings and are refused with it. Example: `pcod convert in.mp4 out.mp4 --codec hevc --qp 18 --size 2160p`.
+- **Containers.** `mp4` and `mov` get H.265 and AAC, `mkv` gets H.264 and AAC, `webm` gets VP9 and Opus, `gif` and `webp` are animated and loop forever, with no audio. Every video output is limited-range BT.709 and tagged so: BT.601, full-range and untagged sources are converted (untagged is read as BT.709), rotation and non-square pixels are applied.
+- **H.265 by default.** A `.mp4` or `.mov` is H.265 on the GPU (VA-API, NVENC, VideoToolbox): Main profile, 8-bit 4:2:0, SDR BT.709, tagged `hvc1` so browsers and YouTube play it, at a constant QP of 18, the same on keyframes and every other frame. `--qp` (0 to 51) sets another QP; `--crf` instead sets one lower on keyframes and one higher on the rest, and the two together are refused. Where no GPU HEVC encoder is found it writes H.264 at the same QP, saying why. Example: `pcod convert in.mp4 out.mp4 --size 2160p`.
+- **H.264.** `--codec h264` writes H.264 into a `.mp4` or `.mov`, and `.mkv` is always H.264: QP 18 on every frame unless `--qp` or `--crf` is given. The profiles are its speed choices: `balanced` (the default) and `best` are our H.264 encoder on the CPU at its balanced and quality presets, `fast` is H.264 on the GPU (VA-API, NVENC, VideoToolbox), and on the CPU where no GPU encoder is found, saying why. `--crf` takes x264's numbers with balanced and best; `--tune` is an H.264 setting. For `.webm`, balanced matches libvpx-vp9 at CRF 32 and best at CRF 28, and `--crf` takes libvpx's numbers. `pcod profiles` lists them all.
 - **Size and rate.** `--size` takes a width (the height follows the aspect), `WxH` within 1% of the aspect, or `720p`, `1080p`, `1440p` or `2160p`; pcod never stretches a picture. Resizing is a Lanczos filter in linear light, with premultiplied alpha. `--fps` sets the frame rate: an integer, a ratio such as `24000/1001`, or a decimal, with `23.976`, `29.97`, `47.952` and `59.94` read as the exact `24000/1001`, `30000/1001`, `48000/1001` and `60000/1001`. MP4 and MOV keep the rate as an exact timescale (24000/1001 is 1536000 ticks a second, 64064 a frame), so a 23.976 film never drifts against its 48 kHz audio. GIFs and WebPs are 800 px wide at 12 fps by default, or the source's width and rate where smaller.
 - **Alpha.** A folder of RGBA PNG frames, or a WebM with alpha, keeps its alpha in `.webm` (VP9 alpha, read by browsers and ffmpeg), `.gif` and `.webp`; in H.264 it is laid onto black. A folder needs `--fps`.
 - **Audio.** AAC-LC 320k stereo at 48 kHz in `mp4`, `mov` and `mkv` (an AAC source is copied when nothing changes its audio), Opus 128k in `webm` (an Opus source is copied). `--audio-bitrate` sets the rate, 32 to 512, and with no video option the video is copied untouched.
@@ -132,10 +132,10 @@ Without a GPU decoder for the file's codec, `--route gpu` decodes on the CPU and
 
 ## Encode
 
-`--codec` is `h264` (the default) or `hevc`, `--crf` sets the quality (23 by default; lower is better and larger), and `--route` picks the GPU or the CPU for both the decode and the encode. On the GPU, frames go from the decoder to the encoder without leaving the card.
+`--codec` is `hevc` (the default) or `h264`, `--qp` sets the exact QP of every frame (18 by default; lower is better and larger), `--crf` a quality scale instead, and `--route` picks the GPU or the CPU for both the decode and the encode. On the GPU, frames go from the decoder to the encoder without leaving the card.
 
 ```sh
-pcod encode clip.mp4 out.mp4 --codec hevc --route gpu
+pcod encode clip.mp4 out.mp4 --route gpu
 ```
 
 ```text
@@ -148,7 +148,7 @@ wrote   out.mp4 (2.7 MB)
 HEVC encodes on the GPU only. Asked for it on the CPU, pcod encodes H.264 and says so:
 
 ```sh
-pcod encode clip.mp4 out.mp4 --codec hevc --route cpu
+pcod encode clip.mp4 out.mp4 --route cpu
 ```
 
 ```text
@@ -161,10 +161,10 @@ wrote   out.mp4 (4.2 MB)
 
 ## Frames to an MP4
 
-`frames` encodes a folder of PNG frames, such as a game's rendered trailer, and an optional WAV into an MP4: H.264 (or HEVC with `--codec hevc`), 8-bit 4:2:0 BT.709, AAC at 48 kHz stereo, with the index at the front (faststart). The frames are the folder's `.png` files in name order (`000001.png`, `000002.png`, ...), all one even size. `--fps` takes an integer, a ratio such as `24000/1001` or a decimal (`23.976`, `29.97`, `47.952` and `59.94` are the exact NTSC ratios). The PNGs are decoded on every core ahead of the encoder. The encode goes to the GPU first and falls back to H.264 on the CPU, saying why on a `note` line.
+`frames` encodes a folder of PNG frames, such as a game's rendered trailer, and an optional WAV into an MP4: H.265 at QP 18 on every frame (or H.264 with `--codec h264`; `--qp` for another QP), 8-bit 4:2:0 BT.709, AAC at 48 kHz stereo, with the index at the front (faststart). The frames are the folder's `.png` files in name order (`000001.png`, `000002.png`, ...), all one even size. `--fps` takes an integer, a ratio such as `24000/1001` or a decimal (`23.976`, `29.97`, `47.952` and `59.94` are the exact NTSC ratios). The PNGs are decoded on every core ahead of the encoder. The encode goes to the GPU first and falls back to H.264 on the CPU, saying why on a `note` line.
 
 ```sh
-pcod frames frames trailer.mp4 --fps 60 --audio trailer.wav
+pcod frames frames trailer.mp4 --fps 60 --audio trailer.wav --codec h264
 ```
 
 `pcod frames` takes `--progress SPEC` too, and fills the bar over the folder's frames.
@@ -179,7 +179,7 @@ encoded 600 frames in 1.07 s: 560 fps
 wrote   trailer.mp4 (7.5 MB)
 ```
 
-An existing output is refused unless `--force`; the MP4 is written to a hidden partial file and renamed into place at the end, so a failed run keeps the old one. `--crf 0` is near-lossless, not bit-exact (57 to 68 dB luma PSNR measured): pcod's encoders have no lossless mode.
+An existing output is refused unless `--force`; the MP4 is written to a hidden partial file and renamed into place at the end, so a failed run keeps the old one. `--qp 0` is near-lossless, not bit-exact (57 to 68 dB luma PSNR measured): pcod's encoders have no lossless mode.
 
 `--audio-bitrate` sets the AAC rate: 192 kbps by default, 320 kbps with `--loudness`. `--loudness` levels the WAV, with `--true-peak` and `--linear` as for a conversion, and the ceiling holds for the AAC in the MP4, not just for the WAV: AAC adds 1 to 2 dB of true peak, so pcod encodes a trial, lowers the limiter's ceiling until the decoded AAC stays under it, prints the MP4's loudness at the end, and removes the MP4 with an error if its AAC still peaks over the ceiling. On a dense, limited master the lower rates cost loudness: AAC rings more at 192 kbps, so the ceiling holds only with the level pulled down. A generated 20 s mix of kicks, bass and pink noise, levelled with `--loudness -14 --true-peak -1 --linear`, lands at -17.6 LUFS at 192 kbps, -15.9 at 256 and -13.9 at 320, each under -1.3 dBTP. Use 320 kbps or more for loud masters.
 

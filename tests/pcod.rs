@@ -85,11 +85,23 @@ fn version_help_and_profiles() {
     for args in [&["--help"][..], &["-h"]] {
         let out = run(args);
         ok(&out);
-        assert!(text(&out.stdout).contains("--profile best --crf 23"));
+        let help = text(&out.stdout);
+        assert!(help.contains("Light web: --crf 23"), "{help}");
+        assert!(help.contains("H.265 by default"), "{help}");
+        assert!(help.contains("--codec h264 writes H.264"), "{help}");
     }
     let out = run(&["profiles"]);
     ok(&out);
-    assert!(text(&out.stdout).contains("balanced: H.264"));
+    let profiles = text(&out.stdout);
+    assert!(
+        profiles.contains("H.265 Main 8-bit on the GPU"),
+        "{profiles}"
+    );
+    assert!(profiles.contains("QP 18 on every frame"), "{profiles}");
+    assert!(
+        profiles.contains("balanced (--codec h264, .mkv): H.264"),
+        "{profiles}"
+    );
 }
 
 #[test]
@@ -105,12 +117,20 @@ fn usage_errors_exit_2_like_clap() {
         &["in", "out.mp4", "--true-peak", "-2"],
         &["in", "out.mp4", "--loudness", "loud"],
         &["in", "out.mp4", "--loudness", "-3"],
-        &["in", "out.mp4", "--qp", "25"],
         &["in", "out.mp4", "--profile", "fast", "--tune", "animation"],
         &["in", "out.avi"],
         &["in", "out.mp4", "--crf", "52"],
         &["in", "out.mp4", "--crf", "300"],
-        &["in", "out.mp4", "--profile", "fast", "--crf", "20"],
+        &[
+            "in",
+            "out.mp4",
+            "--codec",
+            "h264",
+            "--profile",
+            "fast",
+            "--crf",
+            "20",
+        ],
         &["in", "out.mp4", "--crf", "20", "--qp", "25"],
         &["in", "out.mp4", "--fps", "0"],
         &["in", "out.mp4", "--fps", "many"],
@@ -218,7 +238,15 @@ fn an_existing_output_needs_force() {
         "{stderr}"
     );
     assert_eq!(fs::read(&output).unwrap(), b"old");
-    let out = run(&[&input, output.to_str().unwrap(), "--fps", "10", "--force"]);
+    let out = run(&[
+        &input,
+        output.to_str().unwrap(),
+        "--fps",
+        "10",
+        "--codec",
+        "h264",
+        "--force",
+    ]);
     ok(&out);
     assert_eq!(text(&out.stdout).trim(), output.to_str().unwrap());
     assert_ne!(fs::read(&output).unwrap(), b"old");

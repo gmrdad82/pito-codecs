@@ -3,10 +3,7 @@ use pito_codecs::media::Rate;
 use super::json::Json;
 use super::manifest;
 
-pub const FAST_QP: u8 = 25;
-pub const HEVC_QP: u8 = 20;
-pub const BALANCED_CRF: u8 = 20;
-pub const BEST_CRF: u8 = 18;
+pub const QP: u8 = 18;
 pub const LIGHT_WEB_CRF: u8 = 23;
 pub const VP9_BALANCED_CRF: u8 = 32;
 pub const VP9_BEST_CRF: u8 = 28;
@@ -35,7 +32,7 @@ pub enum Preset {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Encoder {
-    H264 { preset: Preset, crf: u8 },
+    H264 { preset: Preset, rate: Rate },
     H264Gpu { qp: u8 },
     Hevc { rate: Rate },
     Vp9 { crf: u8 },
@@ -55,18 +52,17 @@ impl Profile {
         }
     }
 
-    pub fn encoder(self, quality: Option<u8>) -> Encoder {
-        match self {
-            Profile::Fast => Encoder::H264Gpu {
-                qp: quality.unwrap_or(FAST_QP),
-            },
-            Profile::Balanced => Encoder::H264 {
+    pub fn encoder(self, rate: Rate) -> Encoder {
+        match (self, rate) {
+            (Profile::Fast, Rate::Qp(qp)) => Encoder::H264Gpu { qp },
+            (Profile::Fast, _) => Encoder::H264Gpu { qp: QP },
+            (Profile::Balanced, rate) => Encoder::H264 {
                 preset: Preset::Balanced,
-                crf: quality.unwrap_or(BALANCED_CRF),
+                rate,
             },
-            Profile::Best => Encoder::H264 {
+            (Profile::Best, rate) => Encoder::H264 {
                 preset: Preset::Quality,
-                crf: quality.unwrap_or(BEST_CRF),
+                rate,
             },
         }
     }
@@ -120,15 +116,19 @@ impl Preset {
 impl Encoder {
     pub fn quality(&self) -> Option<manifest::Quality> {
         match self {
-            Encoder::H264 { crf, .. } | Encoder::Vp9 { crf } => {
-                Some(manifest::Quality::Crf(u32::from(*crf)))
+            Encoder::Vp9 { crf }
+            | Encoder::H264 {
+                rate: Rate::Crf(crf),
+                ..
             }
-            Encoder::H264Gpu { qp } | Encoder::Hevc { rate: Rate::Qp(qp) } => {
-                Some(manifest::Quality::Qp(u32::from(*qp)))
-            }
-            Encoder::Hevc {
+            | Encoder::Hevc {
                 rate: Rate::Crf(crf),
             } => Some(manifest::Quality::Crf(u32::from(*crf))),
+            Encoder::H264Gpu { qp }
+            | Encoder::H264 {
+                rate: Rate::Qp(qp), ..
+            }
+            | Encoder::Hevc { rate: Rate::Qp(qp) } => Some(manifest::Quality::Qp(u32::from(*qp))),
             Encoder::Webp { quality, .. } => Some(manifest::Quality::Webp(u32::from(*quality))),
             _ => None,
         }
@@ -137,21 +137,16 @@ impl Encoder {
     pub fn manifest(&self) -> manifest::Encoder {
         let (encoder, codec, settings): (&str, Option<String>, Vec<(&'static str, Json)>) =
             match self {
-                Encoder::H264 { preset, crf } => (
+                Encoder::H264 { preset, rate } => (
                     "h264",
                     None,
-                    vec![("preset", preset.name().into()), ("crf", (*crf).into())],
+                    [("preset", preset.name().into())]
+                        .into_iter()
+                        .chain(rate_settings(*rate))
+                        .collect(),
                 ),
                 Encoder::H264Gpu { qp } => ("h264_gpu", None, vec![("qp", (*qp).into())]),
-                Encoder::Hevc { rate } => (
-                    "hevc_gpu",
-                    None,
-                    match rate {
-                        Rate::Crf(crf) => vec![("crf", (*crf).into())],
-                        Rate::Qp(qp) => vec![("qp", (*qp).into())],
-                        _ => Vec::new(),
-                    },
-                ),
+                Encoder::Hevc { rate } => ("hevc_gpu", None, rate_settings(*rate)),
                 Encoder::Vp9 { crf } => ("vp9", None, vec![("crf", (*crf).into())]),
                 Encoder::Gif { tolerance } => {
                     ("gif", None, vec![("tolerance", (*tolerance).into())])
@@ -171,5 +166,13 @@ impl Encoder {
             codec,
             settings,
         }
+    }
+}
+
+fn rate_settings(rate: Rate) -> Vec<(&'static str, Json)> {
+    match rate {
+        Rate::Crf(crf) => vec![("crf", crf.into())],
+        Rate::Qp(qp) => vec![("qp", qp.into())],
+        _ => Vec::new(),
     }
 }

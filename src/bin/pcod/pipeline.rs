@@ -764,12 +764,15 @@ fn cpu_h264(job: &Job, preset: h264::Preset, rate: Rate) -> Result<VEnc, Fail> {
 fn video_encoder(job: &Job, notes: &mut Vec<String>) -> Result<(VEnc, String), Fail> {
     let animation = job.tune == Some("animation");
     match job.encoder {
-        Encoder::H264 { preset, crf } => {
+        Encoder::H264 { preset, rate } => {
             let name = match preset {
                 Preset::Balanced => "balanced",
                 Preset::Quality => "best",
             };
-            let rate = quality::h264_rate(name, Some(f32::from(*crf)), animation);
+            let rate = match rate {
+                Rate::Crf(crf) => quality::h264_rate(name, Some(f32::from(*crf)), animation),
+                other => *other,
+            };
             Ok((
                 cpu_h264(job, quality::h264_preset(name), rate)?,
                 "CPU".into(),
@@ -796,10 +799,13 @@ fn video_encoder(job: &Job, notes: &mut Vec<String>) -> Result<(VEnc, String), F
                 "no GPU encoder ({}); encoding H.264 on the CPU",
                 why.join("; ")
             ));
-            Ok((cpu_h264(job, h264::Preset::Balanced, *rate)?, "CPU".into()))
+            Ok((
+                cpu_h264(job, quality::h264_preset(job.profile), *rate)?,
+                "CPU".into(),
+            ))
         }
         Encoder::H264Gpu { qp } => {
-            let config = gpu_config(job, Codec::H264, quality::fast_qp(Some(*qp)));
+            let config = gpu_config(job, Codec::H264, Rate::Qp((*qp).min(51)));
             match HwEncoder::new(Codec::H264, &config) {
                 Ok(e) => {
                     let device = device_of(e.backend());
@@ -809,8 +815,10 @@ fn video_encoder(job: &Job, notes: &mut Vec<String>) -> Result<(VEnc, String), F
                     notes.push(format!(
                         "no GPU H.264 encoder ({e}); encoding on the CPU at the balanced preset"
                     ));
-                    let rate = quality::h264_rate("balanced", None, animation);
-                    Ok((cpu_h264(job, h264::Preset::Balanced, rate)?, "CPU".into()))
+                    Ok((
+                        cpu_h264(job, h264::Preset::Balanced, Rate::Qp(*qp))?,
+                        "CPU".into(),
+                    ))
                 }
             }
         }

@@ -1,8 +1,6 @@
 use pito_codecs::h264::Preset;
 use pito_codecs::media::Rate;
 
-pub const FAST_QP: u8 = 25;
-
 const H264_BALANCED: [(f32, f32); 4] = [(18.0, 14.0), (20.0, 16.0), (23.0, 20.0), (28.0, 25.0)];
 const H264_BEST: [(f32, f32); 4] = [(18.0, 16.0), (20.0, 18.0), (23.0, 21.0), (28.0, 26.0)];
 const H264_ANIMATION: [(f32, f32); 4] = [(18.0, 11.0), (20.0, 13.0), (23.0, 17.0), (28.0, 23.0)];
@@ -47,10 +45,6 @@ pub fn vp9_rate(profile: &str, crf: Option<f32>) -> Rate {
         default,
         (VP9_MIN, VP9_MAX),
     ))
-}
-
-pub fn fast_qp(qp: Option<u8>) -> Rate {
-    Rate::Qp(qp.unwrap_or(FAST_QP).min(51))
 }
 
 fn map(table: &[(f32, f32)], x: f32, default: f32, (lo, hi): (f32, f32)) -> u8 {

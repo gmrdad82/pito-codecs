@@ -14,20 +14,20 @@ Nothing extra is installed: libva loads at run time, and without a GPU everythin
 ```sh
 pcod decode clip.mp4
 pcod decode clip.mp4 --route cpu --threads 4
-pcod encode clip.mp4 out-h264.mp4 --route cpu
-pcod encode clip.mp4 out-hevc.mp4 --codec hevc
+pcod encode clip.mp4 out-hevc.mp4
+pcod encode clip.mp4 out-h264.mp4 --codec h264 --route cpu
 ```
 
 - `decode` decodes the whole video track and prints `route` and `decoded N frames in S s: N fps`. `--route gpu` is the default; `--route cpu` forces the CPU and `--threads` caps its threads.
-- `encode` decodes, encodes and muxes an MP4, copying the audio. `--codec h264` (the default) or `hevc`; `--crf` is 23 by default. On the GPU, frames stay on the card from decode to encode. It prints `decode`, `encode` and `encoded N frames`.
+- `encode` decodes, encodes and muxes an MP4, copying the audio. `--codec hevc` (the default) or `h264`, at QP 18 on every frame unless `--qp` (0 to 51) or `--crf` says otherwise. On the GPU, frames stay on the card from decode to encode. It prints `decode`, `encode` and `encoded N frames`.
 - HEVC encodes on the GPU only. With no GPU HEVC encoder, `encode` and `frames` write H.264 instead, on the GPU and then the CPU, and a `note` says why: `--codec hevc --route cpu` writes H.264.
-- For a file with a quality choice, use convert: `pcod in.mp4 out.mp4 --profile fast` is H.264 on the GPU ([`convert.md`](convert.md)).
+- For a file with every option, use convert: `pcod in.mp4 out.mp4` is H.265 on the GPU at QP 18, and `--codec h264 --profile fast` H.264 on the GPU ([`convert.md`](convert.md)).
 - `stills`, `filmstrip` and `frames` take `--route cpu` too.
 - On AMD's radeonsi VA-API driver VP9 reads faster on the CPU, so convert, stills and the other commands that pick the route themselves decode VP9 there on the CPU. `decode --route gpu` still decodes it on the card.
 
 ## The 352x240 floor
 
-VA-API H.264 and HEVC take pictures from 352x240; smaller ones faulted AMD's video engine. Below that pcod does not try the card: `decode`, `encode` and `--profile fast` run on the CPU with a `note` quoting the floor. A 320x180 clip decodes on the CPU whatever `--route` says.
+VA-API H.264 and HEVC take pictures from 352x240; smaller ones faulted AMD's video engine. Below that pcod does not try the card: `decode`, `encode`, the default H.265 and `--profile fast` run on the CPU (H.264) with a `note` quoting the floor. A 320x180 clip decodes on the CPU whatever `--route` says.
 
 ## Speed
 

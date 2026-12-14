@@ -13,6 +13,14 @@ use crate::media::{
 };
 
 const SIZE: (u32, u32) = (640, 360);
+
+fn h264_export() -> ExportOptions {
+    ExportOptions {
+        video: Codec::H264,
+        qp: None,
+        ..ExportOptions::default()
+    }
+}
 const FRAMES: u64 = 24;
 
 fn picture(i: u64) -> Rgba {
@@ -143,7 +151,7 @@ fn dmabuf_frames_encode_in_place_with_no_readback_and_decode_to_the_source() {
     if !on_the_gpu() {
         return;
     }
-    let r = run("direct.mp4", ExportOptions::default(), |_| {}, true).unwrap();
+    let r = run("direct.mp4", h264_export(), |_| {}, true).unwrap();
     assert_eq!(r.exported.frames, FRAMES);
     assert_eq!(r.exported.video.route, Route::Gpu);
     assert_eq!(r.reads, 0, "{}", said(&r));
@@ -159,7 +167,7 @@ fn a_buffer_on_another_gpu_falls_back_to_the_cpu_frames_and_says_why() {
     }
     let r = run(
         "elsewhere.mp4",
-        ExportOptions::default(),
+        h264_export(),
         |i| i.device = Some(u64::MAX),
         true,
     )
@@ -181,7 +189,7 @@ fn a_format_the_encoder_does_not_take_falls_back_naming_it() {
     }
     let r = run(
         "format.mp4",
-        ExportOptions::default(),
+        h264_export(),
         |i| i.fourcc = u32::from_le_bytes(*b"P010"),
         true,
     )
@@ -195,13 +203,7 @@ fn a_description_the_encoder_refuses_before_the_driver_falls_back_and_says_why()
     if !on_the_gpu() {
         return;
     }
-    let r = run(
-        "pitch.mp4",
-        ExportOptions::default(),
-        |i| i.planes[0].pitch = 64,
-        true,
-    )
-    .unwrap();
+    let r = run("pitch.mp4", h264_export(), |i| i.planes[0].pitch = 64, true).unwrap();
     assert_eq!(r.reads, FRAMES);
     assert!(said(&r).contains("pitch"), "{}", said(&r));
     assert!(said(&r).contains("read back to the CPU"), "{}", said(&r));
@@ -215,7 +217,7 @@ fn a_refused_dmabuf_with_no_readback_is_an_unsupported_error_not_a_guess() {
     }
     let e = run(
         "bare.mp4",
-        ExportOptions::default(),
+        h264_export(),
         |i| i.device = Some(u64::MAX),
         false,
     )
@@ -236,7 +238,7 @@ fn a_cpu_encode_reads_dmabufs_back_with_its_reason() {
             encode: super::route::Choice::Cpu,
             ..Prefs::default()
         },
-        ..ExportOptions::default()
+        ..h264_export()
     };
     let r = run("cpu.mp4", cpu, |_| {}, true).unwrap();
     assert_eq!(r.exported.video.route, Route::Cpu);
@@ -256,7 +258,7 @@ fn an_overlay_reads_dmabufs_back_to_draw_on_the_cpu_and_says_so() {
     let mark = Arc::new(mark);
     let layered = ExportOptions {
         overlay: Some(Box::new(move |_, _, _| Some(mark.clone()))),
-        ..ExportOptions::default()
+        ..h264_export()
     };
     let r = run("overlay.mp4", layered, |_| {}, true).unwrap();
     assert_eq!(r.reads, FRAMES);
@@ -274,7 +276,7 @@ fn a_dmabuf_of_the_wrong_size_is_refused_by_frame() {
     }
     let e = run(
         "size.mp4",
-        ExportOptions::default(),
+        h264_export(),
         |i| {
             i.width = 352;
             i.height = 240;
@@ -378,7 +380,7 @@ fn speed() {
                 };
                 let opts = ExportOptions {
                     video: codec,
-                    ..ExportOptions::default()
+                    ..h264_export()
                 };
                 let audio = |_: u64, n: usize| {
                     let mut b = AudioBuffer::new(48_000, 2);

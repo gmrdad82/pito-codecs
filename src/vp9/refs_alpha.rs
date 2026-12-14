@@ -39,6 +39,7 @@ pub fn source_bytes(frames: u64) -> Vec<u8> {
 pub fn export_ours(out: &Path) -> Result<u64, String> {
     let opts = ExportOptions {
         video: Codec::Vp9,
+        qp: None,
         ..ExportOptions::default()
     };
     let canvas = Canvas {

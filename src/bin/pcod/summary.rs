@@ -39,7 +39,7 @@ const LINES: &[(&str, &str)] = &[
         "decode the whole video track and report the speed",
     ),
     (
-        "pcod encode <input> <output> [--codec hevc]",
+        "pcod encode <input> <output> [--codec h264]",
         "decode, encode and mux an MP4, copying the audio",
     ),
     (
