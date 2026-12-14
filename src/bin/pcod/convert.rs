@@ -816,14 +816,14 @@ fn cut_encoder(
     if made.encoded == 0 {
         return (Encoder::Copy { codec }.manifest(), None);
     }
-    let crf = match qp {
+    let q = match qp {
         Some(qp) => qp,
         None if made.smart => crf.saturating_sub(2),
         None => crf,
     };
     let (encoder, settings, quality) = match (made.video, made.route) {
         (media::Codec::Vp9, _) => {
-            let vp9 = (u32::from(crf) * 7 / 4).min(63);
+            let vp9 = (u32::from(q) * 7 / 4).min(63);
             (
                 "vp9",
                 vec![("crf", vp9.into())],
@@ -832,13 +832,13 @@ fn cut_encoder(
         }
         (media::Codec::H264, media::Route::Gpu) => (
             "h264_gpu",
-            vec![("qp", crf.into())],
-            manifest::Quality::Qp(u32::from(crf)),
+            vec![("qp", q.into())],
+            manifest::Quality::Qp(u32::from(q)),
         ),
         (media::Codec::H264, _) if qp.is_some() => (
             "h264",
-            vec![("qp", crf.into())],
-            manifest::Quality::Qp(u32::from(crf)),
+            vec![("qp", q.into())],
+            manifest::Quality::Qp(u32::from(q)),
         ),
         (media::Codec::H264, _) => (
             "h264",
@@ -847,14 +847,14 @@ fn cut_encoder(
                     "preset",
                     if made.smart { "speed" } else { "balanced" }.into(),
                 ),
-                ("crf", crf.into()),
+                ("crf", q.into()),
             ],
-            manifest::Quality::Crf(u32::from(crf)),
+            manifest::Quality::Crf(u32::from(q)),
         ),
         (media::Codec::Hevc, _) => (
             "hevc_gpu",
-            vec![("qp", crf.into())],
-            manifest::Quality::Qp(u32::from(crf)),
+            vec![("qp", q.into())],
+            manifest::Quality::Qp(u32::from(q)),
         ),
         _ => return (Encoder::Copy { codec }.manifest(), None),
     };

@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 
 use pito_codecs::gpu::{self, HwEncoder};
 use pito_codecs::media::{
-    AudioBuffer, Canvas, Codec, ExportOptions, Frame, PixelFormat, Prefs, Rate, TimeBase,
-    VideoFrame, export_frames, probe,
+    AudioBuffer, Canvas, Codec, ExportOptions, Prefs, Rate, VideoFrame, export_frames, probe,
 };
 use pito_codecs::mp4::Reader;
 
@@ -160,32 +159,6 @@ mod cli {
     }
 }
 
-fn picture(n: u64, size: (u32, u32), spent: Option<Frame>) -> Frame {
-    let mut f = spent.unwrap_or_else(|| {
-        Frame::new(
-            PixelFormat::Yuv420p8,
-            size.0,
-            size.1,
-            0,
-            TimeBase::new(1, 30),
-        )
-    });
-    let (w, h) = (f.width as usize, f.height as usize);
-    let stride = f.planes[0].stride;
-    for y in 0..h {
-        for (x, px) in f.planes[0].data[y * stride..y * stride + w]
-            .iter_mut()
-            .enumerate()
-        {
-            *px = (16 + (x + y + n as usize * 3) % 200) as u8;
-        }
-    }
-    for p in &mut f.planes[1..] {
-        p.data.fill(128);
-    }
-    f
-}
-
 #[test]
 fn export_frames_writes_hevc_main_8_bit_at_one_qp_on_every_frame() {
     if !gpu_hevc() {
@@ -207,7 +180,7 @@ fn export_frames_writes_hevc_main_8_bit_at_one_qp_on_every_frame() {
             qp: Some(18),
             ..ExportOptions::default()
         },
-        |n, spent| Ok((n < count).then(|| VideoFrame::Cpu(picture(n, size, spent)))),
+        |n, spent| Ok((n < count).then(|| VideoFrame::Cpu(super::media::picture(n, size, spent)))),
         |_, frames| {
             let mut buf = AudioBuffer::new(48_000, 2);
             buf.samples = vec![0.0; frames * 2];

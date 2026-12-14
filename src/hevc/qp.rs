@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use super::Hvcc;
-use crate::media::{Error, Result};
-use crate::syntax::bits::unescape_rbsp;
+use crate::media::Result;
+use crate::syntax::bits::{length_prefixed_nals, unescape_rbsp};
 use crate::syntax::error::Error as Syntax;
 use crate::syntax::hevc::params::{Pps, Sps};
 use crate::syntax::hevc::slice::{NalHeader, SliceHeader};
@@ -22,19 +22,11 @@ pub fn slice_qps(hvcc: &[u8], sample: &[u8]) -> Result<Vec<i32>> {
             Pps::parse(&unescape_rbsp(nal.get(2..).unwrap_or_default())).map_err(fail)?,
         ));
     }
-    let size = config.nal_length_size;
     let mut qps = Vec::new();
     let mut prev: Option<SliceHeader> = None;
-    let mut pos = 0;
-    while pos + size <= sample.len() {
-        let len = sample[pos..pos + size]
-            .iter()
-            .fold(0usize, |n, b| (n << 8) | usize::from(*b));
-        pos += size;
-        let nal = sample
-            .get(pos..pos + len)
-            .ok_or_else(|| Error::Invalid("a NAL unit runs past its sample".to_string()))?;
-        pos += len;
+    for nal in length_prefixed_nals(sample, config.nal_length_size)
+        .map_err(|e| Syntax::from(e).media("hevc"))?
+    {
         let hdr = NalHeader::parse(nal).map_err(fail)?;
         if !matches!(hdr.nal_type, 0..=9 | 16..=21) {
             continue;

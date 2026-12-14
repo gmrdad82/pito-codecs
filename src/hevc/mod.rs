@@ -25,6 +25,7 @@ mod transform;
 
 pub use decoder::Decoder;
 pub use hvcc::Hvcc;
+#[doc(hidden)]
 pub use qp::slice_qps;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

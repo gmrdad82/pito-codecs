@@ -1,3 +1,5 @@
+use pito_codecs::media::Rate;
+
 use super::json::Json;
 use super::manifest;
 
@@ -35,7 +37,7 @@ pub enum Preset {
 pub enum Encoder {
     H264 { preset: Preset, crf: u8 },
     H264Gpu { qp: u8 },
-    Hevc { rate: pito_codecs::media::Rate },
+    Hevc { rate: Rate },
     Vp9 { crf: u8 },
     Gif { tolerance: u8 },
     Webp { quality: u8, effort: u8 },
@@ -121,12 +123,11 @@ impl Encoder {
             Encoder::H264 { crf, .. } | Encoder::Vp9 { crf } => {
                 Some(manifest::Quality::Crf(u32::from(*crf)))
             }
-            Encoder::H264Gpu { qp }
-            | Encoder::Hevc {
-                rate: pito_codecs::media::Rate::Qp(qp),
-            } => Some(manifest::Quality::Qp(u32::from(*qp))),
+            Encoder::H264Gpu { qp } | Encoder::Hevc { rate: Rate::Qp(qp) } => {
+                Some(manifest::Quality::Qp(u32::from(*qp)))
+            }
             Encoder::Hevc {
-                rate: pito_codecs::media::Rate::Crf(crf),
+                rate: Rate::Crf(crf),
             } => Some(manifest::Quality::Crf(u32::from(*crf))),
             Encoder::Webp { quality, .. } => Some(manifest::Quality::Webp(u32::from(*quality))),
             _ => None,
@@ -146,8 +147,8 @@ impl Encoder {
                     "hevc_gpu",
                     None,
                     match rate {
-                        pito_codecs::media::Rate::Crf(crf) => vec![("crf", (*crf).into())],
-                        pito_codecs::media::Rate::Qp(qp) => vec![("qp", (*qp).into())],
+                        Rate::Crf(crf) => vec![("crf", (*crf).into())],
+                        Rate::Qp(qp) => vec![("qp", (*qp).into())],
                         _ => Vec::new(),
                     },
                 ),
