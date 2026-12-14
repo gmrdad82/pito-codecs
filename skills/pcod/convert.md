@@ -4,7 +4,7 @@
 
 | Output | Writes |
 | --- | --- |
-| `mp4`, `mov`, `mkv` | H.264 and AAC-LC 320k stereo 48 kHz; an AAC source is copied when nothing changes its audio |
+| `mp4`, `mov`, `mkv` | H.264 (or H.265 with `--codec hevc` in `mp4` and `mov`) and AAC-LC 320k stereo 48 kHz; an AAC source is copied when nothing changes its audio |
 | `webm` | VP9 and Opus 128k; alpha kept |
 | `gif`, `webp` | animated, loops forever, no audio, 800 px wide at 12 fps or the source's where smaller |
 | `wav`, `opus` (or `ogg`), `s16` (or `-`) | the audio alone, see [`audio.md`](audio.md) |
@@ -33,6 +33,18 @@ pcod readme.gif readme.mp4
 - `--tune` takes film, animation, grain, stillimage, fastdecode or zerolatency.
 - `.gif` and `.webp` take a palette or lossy quality from the profile; `best` spends more effort.
 
+## H.265
+
+```sh
+pcod clip.mp4 clip-hevc.mp4 --codec hevc --qp 18 --size 720p --fps 24
+```
+
+- `--codec hevc` writes H.265 in a `.mp4` or `.mov`: Main profile, 8-bit 4:2:0, SDR BT.709, tagged `hvc1`, so it plays in browsers and on YouTube. `--codec h264` is the default. Any other output with `--codec` is refused.
+- It encodes on the GPU (VA-API, NVENC, VideoToolbox). Where no GPU HEVC encoder is found it writes H.264 on the GPU, then on the CPU, at the same QP, and a `note` says why.
+- `--qp` (0 to 51, 20 by default) is a constant QP, the same on every frame: keyframes and the rest alike. `--crf` instead sets a constant QP one lower on keyframes and one higher on the rest. Giving both is a usage error.
+- It works with every convert option: `--size`, `--fps`, `--from` and `--to` (the whole window re-encodes), `--loudness`, `--declick`, `--progress` and the audio options. `--profile` and `--tune` are H.264 settings and are refused with it.
+- A 4K H.265 export for YouTube: `pcod convert in.mp4 out.mp4 --codec hevc --qp 18 --size 2160p`.
+
 ## Size and rate
 
 - `--size`: a width (the height follows), `WxH` within 1% of the source's shape, or `720p`, `1080p`, `1440p`, `2160p`. Nothing else: `360p` is a usage error, and a shape off by more than 1% is refused. pcod never stretches, and it does scale up.
@@ -50,7 +62,7 @@ pcod clip.mp4 moment-anim.mp4 --from 0:01 --to 0:03 --tune animation
 ```
 
 - With no video option the cut copies whole GOPs and re-encodes only the frames at its edges, when the container carries the source's codec. pcod prints `cut 1.000 s to 3.000 s, 60 frames: 28 copied, 32 re-encoded at the edges`.
-- A video option (`--profile`, `--size`, `--fps`, `--crf`, `--qp`, `--tune animation`) re-encodes the whole window, and so does a source or output pcod cannot match at the edges (an MP4 or MOV from VP9, say); the `cut` line and a `note` say so.
+- A video option (`--profile`, `--codec`, `--size`, `--fps`, `--crf`, `--qp`, `--tune animation`) re-encodes the whole window, and so does a source or output pcod cannot match at the edges (an MP4 or MOV from VP9, say); the `cut` line and a `note` say so.
 - Refused: `--to` not after `--from`, `--from` at or past the end, and any `--tune` but `animation` with a window.
 
 ## Tracks

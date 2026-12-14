@@ -482,7 +482,7 @@ pub fn gpu_direct(media: &Media, encoder: &Encoder, fps: (u32, u32)) -> bool {
             .unwrap_or(1);
         (n / g.max(1), d / g.max(1))
     };
-    matches!(encoder, Encoder::H264Gpu { .. })
+    matches!(encoder, Encoder::H264Gpu { .. } | Encoder::Hevc { .. })
         && media.kind == Kind::File
         && !media.alpha
         && media.rotation.is_multiple_of(360)
@@ -641,7 +641,7 @@ fn produce_gif(
 
 enum VEnc {
     H264(Box<h264::Encoder>),
-    Gpu(Box<HwEncoder>),
+    Gpu(Box<HwEncoder>, Codec),
     Vp9(Box<vp9::Encoder>),
     Vp9Alpha(Box<vp9::AlphaEncoder>),
 }
@@ -660,7 +660,7 @@ impl VEnc {
     fn encode(&mut self, frame: &Frame, alpha: Option<&Plane>) -> Result<Coded, Fail> {
         Ok(match (self, alpha) {
             (VEnc::H264(e), _) => plain(e.encode(frame)?),
-            (VEnc::Gpu(e), _) => plain(e.encode(frame)?),
+            (VEnc::Gpu(e, _), _) => plain(e.encode(frame)?),
             (VEnc::Vp9(e), _) => plain(e.encode(frame)?),
             (VEnc::Vp9Alpha(e), Some(a)) => paired(e.encode(frame, a)?),
             (VEnc::Vp9Alpha(_), None) => {
@@ -672,7 +672,7 @@ impl VEnc {
     fn flush(&mut self) -> Result<Coded, Fail> {
         Ok(match self {
             VEnc::H264(e) => plain(e.flush()?),
-            VEnc::Gpu(e) => plain(e.flush()?),
+            VEnc::Gpu(e, _) => plain(e.flush()?),
             VEnc::Vp9(e) => plain(e.flush()?),
             VEnc::Vp9Alpha(e) => paired(e.flush()?),
         })
@@ -681,8 +681,16 @@ impl VEnc {
     fn extradata(&self) -> Option<Vec<u8>> {
         match self {
             VEnc::H264(e) => Some(e.avcc()),
-            VEnc::Gpu(e) => e.extradata().map(<[u8]>::to_vec),
+            VEnc::Gpu(e, _) => e.extradata().map(<[u8]>::to_vec),
             VEnc::Vp9(_) | VEnc::Vp9Alpha(_) => Some(Vec::new()),
+        }
+    }
+
+    fn codec(&self) -> Codec {
+        match self {
+            VEnc::H264(_) => Codec::H264,
+            VEnc::Gpu(_, codec) => *codec,
+            VEnc::Vp9(_) | VEnc::Vp9Alpha(_) => Codec::Vp9,
         }
     }
 }
@@ -716,6 +724,25 @@ fn gop_of(fps: (u32, u32)) -> u32 {
     (per_second * 10).clamp(1, 250)
 }
 
+fn gpu_config(job: &Job, codec: Codec, rate: Rate) -> gpu::EncoderConfig {
+    gpu::EncoderConfig {
+        width: job.size.0,
+        height: job.size.1,
+        fps: job.fps,
+        profile: if codec == Codec::Hevc {
+            gpu::Profile::Main
+        } else {
+            gpu::Profile::High
+        },
+        rate,
+        gop: gop_of(job.fps),
+        b_frames: 0,
+        bitstream: Bitstream::LengthPrefixed,
+        sar: (1, 1),
+        color: gpu::Color::BT709,
+    }
+}
+
 fn cpu_h264(job: &Job, preset: h264::Preset, rate: Rate) -> Result<VEnc, Fail> {
     let e = h264::Encoder::new(h264::EncoderConfig {
         width: job.size.0,
@@ -725,7 +752,7 @@ fn cpu_h264(job: &Job, preset: h264::Preset, rate: Rate) -> Result<VEnc, Fail> {
         preset,
         rate,
         gop: gop_of(job.fps),
-        b_frames: 2,
+        b_frames: if matches!(rate, Rate::Qp(_)) { 0 } else { 2 },
         threads: 0,
         bitstream: Bitstream::LengthPrefixed,
         sar: (1, 1),
@@ -748,23 +775,35 @@ fn video_encoder(job: &Job, notes: &mut Vec<String>) -> Result<(VEnc, String), F
                 "CPU".into(),
             ))
         }
+        Encoder::Hevc { rate } => {
+            let mut why = Vec::new();
+            for codec in [Codec::Hevc, Codec::H264] {
+                match HwEncoder::new(codec, &gpu_config(job, codec, *rate)) {
+                    Ok(e) => {
+                        if codec != Codec::Hevc {
+                            notes.push(format!(
+                                "no GPU HEVC encoder ({}); encoding H.264 on the GPU",
+                                why.join("; ")
+                            ));
+                        }
+                        let device = device_of(e.backend());
+                        return Ok((VEnc::Gpu(Box::new(e), codec), device));
+                    }
+                    Err(e) => why.push(format!("{codec}: {e}")),
+                }
+            }
+            notes.push(format!(
+                "no GPU encoder ({}); encoding H.264 on the CPU",
+                why.join("; ")
+            ));
+            Ok((cpu_h264(job, h264::Preset::Balanced, *rate)?, "CPU".into()))
+        }
         Encoder::H264Gpu { qp } => {
-            let config = gpu::EncoderConfig {
-                width: job.size.0,
-                height: job.size.1,
-                fps: job.fps,
-                profile: gpu::Profile::High,
-                rate: quality::fast_qp(Some(*qp)),
-                gop: gop_of(job.fps),
-                b_frames: 0,
-                bitstream: Bitstream::LengthPrefixed,
-                sar: (1, 1),
-                color: gpu::Color::BT709,
-            };
+            let config = gpu_config(job, Codec::H264, quality::fast_qp(Some(*qp)));
             match HwEncoder::new(Codec::H264, &config) {
                 Ok(e) => {
                     let device = device_of(e.backend());
-                    Ok((VEnc::Gpu(Box::new(e)), device))
+                    Ok((VEnc::Gpu(Box::new(e), Codec::H264), device))
                 }
                 Err(e) => {
                     notes.push(format!(
@@ -1142,7 +1181,7 @@ fn run_audio(
 }
 
 enum VideoTrack {
-    Encoded(Vec<u8>),
+    Encoded(Codec, Vec<u8>),
     Mp4(mp4::TrackConfig, TimeBase),
     Mkv(mkv::TrackConfig, TimeBase),
 }
@@ -1169,8 +1208,12 @@ fn open_mux(job: &Job, track: VideoTrack, audio: Option<AudioTrackConfig>) -> Re
             )?;
             writer.set_movie_timescale(SAMPLE_RATE);
             let (cfg, step, video_tb) = match track {
-                VideoTrack::Encoded(x) => {
-                    let entry = mp4::SampleEntry::h264(mp4::AvcConfig::parse(&x)?, fw, fh);
+                VideoTrack::Encoded(codec, x) => {
+                    let entry = if codec == Codec::Hevc {
+                        mp4::SampleEntry::hevc(mp4::HevcConfig::parse(&x)?, fw, fh)
+                    } else {
+                        mp4::SampleEntry::h264(mp4::AvcConfig::parse(&x)?, fw, fh)
+                    };
                     let timescale = job
                         .fps
                         .0
@@ -1211,14 +1254,18 @@ fn open_mux(job: &Job, track: VideoTrack, audio: Option<AudioTrackConfig>) -> Re
             let encoded_tb = TimeBase::new(job.fps.1, job.fps.0);
             let frame_ns = frame_ns(job.fps);
             let (cfg, tb) = match track {
-                VideoTrack::Encoded(_) if matches!(job.encoder, Encoder::Vp9 { .. }) => {
+                VideoTrack::Encoded(Codec::Vp9, _) => {
                     let mut cfg = mkv::TrackConfig::vp9(w, h, encoded_tb);
                     cfg.alpha = job.alpha;
                     cfg.default_duration = Some(frame_ns);
                     (cfg, encoded_tb)
                 }
-                VideoTrack::Encoded(x) => {
-                    let mut cfg = mkv::TrackConfig::h264(x, w, h, encoded_tb);
+                VideoTrack::Encoded(codec, x) => {
+                    let mut cfg = if codec == Codec::Hevc {
+                        mkv::TrackConfig::hevc(x, w, h, encoded_tb)
+                    } else {
+                        mkv::TrackConfig::h264(x, w, h, encoded_tb)
+                    };
                     cfg.default_duration = Some(frame_ns);
                     (cfg, encoded_tb)
                 }
@@ -1512,7 +1559,11 @@ fn consume_video(
             let Some(x) = enc.extradata() else {
                 return Ok(());
             };
-            *mux = Some(open_mux(job, VideoTrack::Encoded(x), audio.take())?);
+            *mux = Some(open_mux(
+                job,
+                VideoTrack::Encoded(enc.codec(), x),
+                audio.take(),
+            )?);
         }
         if let Some(m) = mux.as_mut() {
             for (p, a) in waiting.drain(..) {
@@ -1528,7 +1579,7 @@ fn consume_video(
     while let Some(pic) = next_pic(rx, job.stop)? {
         let pts = i64::try_from(n).unwrap_or(i64::MAX);
         let pic = match (pic, &mut enc) {
-            (Pic::Gpu(mut g), VEnc::Gpu(e)) if g.on_gpu() && (over || job.bar.is_none()) => {
+            (Pic::Gpu(mut g), VEnc::Gpu(e, _)) if g.on_gpu() && (over || job.bar.is_none()) => {
                 g.retime(pts, time_base);
                 let done = match &job.bar {
                     None => Some(e.encode_gpu(&g)?),

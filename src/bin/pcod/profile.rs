@@ -2,6 +2,7 @@ use super::json::Json;
 use super::manifest;
 
 pub const FAST_QP: u8 = 25;
+pub const HEVC_QP: u8 = 20;
 pub const BALANCED_CRF: u8 = 20;
 pub const BEST_CRF: u8 = 18;
 pub const LIGHT_WEB_CRF: u8 = 23;
@@ -34,6 +35,7 @@ pub enum Preset {
 pub enum Encoder {
     H264 { preset: Preset, crf: u8 },
     H264Gpu { qp: u8 },
+    Hevc { rate: pito_codecs::media::Rate },
     Vp9 { crf: u8 },
     Gif { tolerance: u8 },
     Webp { quality: u8, effort: u8 },
@@ -119,7 +121,13 @@ impl Encoder {
             Encoder::H264 { crf, .. } | Encoder::Vp9 { crf } => {
                 Some(manifest::Quality::Crf(u32::from(*crf)))
             }
-            Encoder::H264Gpu { qp } => Some(manifest::Quality::Qp(u32::from(*qp))),
+            Encoder::H264Gpu { qp }
+            | Encoder::Hevc {
+                rate: pito_codecs::media::Rate::Qp(qp),
+            } => Some(manifest::Quality::Qp(u32::from(*qp))),
+            Encoder::Hevc {
+                rate: pito_codecs::media::Rate::Crf(crf),
+            } => Some(manifest::Quality::Crf(u32::from(*crf))),
             Encoder::Webp { quality, .. } => Some(manifest::Quality::Webp(u32::from(*quality))),
             _ => None,
         }
@@ -134,6 +142,15 @@ impl Encoder {
                     vec![("preset", preset.name().into()), ("crf", (*crf).into())],
                 ),
                 Encoder::H264Gpu { qp } => ("h264_gpu", None, vec![("qp", (*qp).into())]),
+                Encoder::Hevc { rate } => (
+                    "hevc_gpu",
+                    None,
+                    match rate {
+                        pito_codecs::media::Rate::Crf(crf) => vec![("crf", (*crf).into())],
+                        pito_codecs::media::Rate::Qp(qp) => vec![("qp", (*qp).into())],
+                        _ => Vec::new(),
+                    },
+                ),
                 Encoder::Vp9 { crf } => ("vp9", None, vec![("crf", (*crf).into())]),
                 Encoder::Gif { tolerance } => {
                     ("gif", None, vec![("tolerance", (*tolerance).into())])

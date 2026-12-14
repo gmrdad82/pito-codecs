@@ -10,7 +10,7 @@ use super::probe::keyframes;
 use super::route::{Caps, Picked, Prefs, pick_encode};
 use super::shape::Pull;
 use super::video::{Source, Video, copied, frame_at, open};
-use crate::media::{AudioBuffer, Codec, Error, Frame, PixelFormat, Result, Rgba, Route};
+use crate::media::{AudioBuffer, Codec, Error, Frame, PixelFormat, Rate, Result, Rgba, Route};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
@@ -28,6 +28,7 @@ pub type Overlay = Box<dyn FnMut(f64, u32, u32) -> Option<Arc<Rgba>> + Send>;
 pub struct ExportOptions {
     pub video: Codec,
     pub crf: u8,
+    pub qp: Option<u8>,
     pub audio_kbps: u32,
     pub audio_gains: Vec<f32>,
     pub overlay: Option<Overlay>,
@@ -39,10 +40,20 @@ impl Default for ExportOptions {
         Self {
             video: Codec::H264,
             crf: 18,
+            qp: None,
             audio_kbps: 192,
             audio_gains: Vec::new(),
             overlay: None,
             prefs: Prefs::default(),
+        }
+    }
+}
+
+impl ExportOptions {
+    pub fn rate(&self) -> Rate {
+        match self.qp {
+            Some(qp) => Rate::Qp(qp.min(51)),
+            None => Rate::Crf(self.crf),
         }
     }
 }
@@ -424,13 +435,13 @@ fn export_to(
     let format = match video.route {
         Route::Gpu => {
             let start = Instant::now();
-            let crf = if fit.is_some() {
-                opts.crf
+            let rate = if fit.is_some() {
+                opts.rate()
             } else {
-                opts.crf.saturating_sub(2)
+                super::mux::edged(opts.rate())
             };
             let checked =
-                super::mux::gpu_check(&mut device, video.codec, size, fps, format, look, crf);
+                super::mux::gpu_check(&mut device, video.codec, size, fps, format, look, rate);
             tally.spent(start.elapsed());
             match checked {
                 Ok(e) => {

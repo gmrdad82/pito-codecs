@@ -48,6 +48,7 @@ pub struct JoinOptions {
     pub fps: Option<(u32, u32)>,
     pub video: Codec,
     pub crf: u8,
+    pub qp: Option<u8>,
     pub audio_kbps: Option<u32>,
     pub prefs: Prefs,
 }
@@ -60,6 +61,7 @@ impl Default for JoinOptions {
             fps: None,
             video: Codec::H264,
             crf: 18,
+            qp: None,
             audio_kbps: None,
             prefs: Prefs::default(),
         }
@@ -1452,6 +1454,7 @@ fn encode(
         ExportOptions {
             video,
             crf: opts.crf,
+            qp: opts.qp,
             audio_kbps: aac,
             audio_gains: gains,
             overlay: None,
@@ -1734,6 +1737,7 @@ pub fn cut(
     let options = ExportOptions {
         video,
         crf: opts.crf,
+        qp: opts.qp,
         audio_kbps: aac,
         audio_gains: gains,
         overlay: None,

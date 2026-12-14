@@ -199,7 +199,7 @@ fn vp9_config(color: (u8, bool), size: (u32, u32), fps: (u32, u32)) -> VpcConfig
 
 fn vp9_encoder(
     (size, fps): ((u32, u32), (u32, u32)),
-    crf: u8,
+    rate: Rate,
     gop: u32,
     threads: usize,
 ) -> Result<crate::vp9::Encoder> {
@@ -207,7 +207,7 @@ fn vp9_encoder(
         width: size.0,
         height: size.1,
         fps,
-        rate: crate::vp9::Rate::Crf((crf as u32 * 7 / 4).min(63) as u8),
+        rate: vp9_rate(rate),
         gop,
         threads,
         aq: false,
@@ -235,7 +235,7 @@ fn gpu_config(
     size: (u32, u32),
     fps: (u32, u32),
     format: PixelFormat,
-    (crf, gop): (u8, u32),
+    (rate, gop): (Rate, u32),
     (sar, color): Look,
 ) -> GpuConfig {
     GpuConfig {
@@ -247,7 +247,7 @@ fn gpu_config(
             (Codec::Hevc, _) => GpuProfile::Main,
             _ => GpuProfile::High,
         },
-        rate: Rate::Crf(crf),
+        rate,
         gop,
         b_frames: 0,
         bitstream: Bitstream::LengthPrefixed,
@@ -263,9 +263,9 @@ pub(super) fn gpu_check(
     fps: (u32, u32),
     format: PixelFormat,
     look: Look,
-    crf: u8,
+    rate: Rate,
 ) -> Result<HwEncoder> {
-    let config = gpu_config(codec, size, fps, format, (crf, 60), look);
+    let config = gpu_config(codec, size, fps, format, (rate, 60), look);
     if device.is_none() {
         *device = Device::open().ok();
     }
@@ -275,30 +275,45 @@ pub(super) fn gpu_check(
     }
 }
 
-fn tuning(fps: (u32, u32), crf: u8, edge: bool, frames: i64) -> (u8, u32) {
+pub(super) fn edged(rate: Rate) -> Rate {
+    match rate {
+        Rate::Crf(crf) => Rate::Crf(crf.saturating_sub(2)),
+        rate => rate,
+    }
+}
+
+fn vp9_rate(rate: Rate) -> crate::vp9::Rate {
+    match rate {
+        Rate::Qp(q) => crate::vp9::Rate::Q(q),
+        Rate::Bitrate(k) | Rate::Vbr { kbps: k, .. } => crate::vp9::Rate::Bitrate(k),
+        Rate::Crf(crf) => crate::vp9::Rate::Crf((crf as u32 * 7 / 4).min(63) as u8),
+    }
+}
+
+fn tuning(fps: (u32, u32), rate: Rate, edge: bool, frames: i64) -> (Rate, u32) {
     let gop = if edge {
         (frames.max(1) as u32).saturating_add(1)
     } else {
         (fps.0 / fps.1.max(1)).clamp(1, 120) * 2
     };
-    (if edge { crf.saturating_sub(2) } else { crf }, gop)
+    (if edge { edged(rate) } else { rate }, gop)
 }
 
-fn job_config(job: &Job, codec: Codec, crf: u8, edge: bool, frames: i64) -> GpuConfig {
-    let tuned = tuning(job.fps, crf, edge, frames);
+fn job_config(job: &Job, codec: Codec, rate: Rate, edge: bool, frames: i64) -> GpuConfig {
+    let tuned = tuning(job.fps, rate, edge, frames);
     gpu_config(codec, job.size, job.fps, job.format, tuned, job.look)
 }
 
 fn encoder(
     job: &Job,
     video: &Picked,
-    crf: u8,
+    rate: Rate,
     edge: bool,
     frames: i64,
     threads: usize,
 ) -> Result<(VEnc, Option<String>)> {
     if video.route == Route::Gpu {
-        let config = job_config(job, video.codec, crf, edge, frames);
+        let config = job_config(job, video.codec, rate, edge, frames);
         let spare = job
             .spare
             .lock()
@@ -320,7 +335,7 @@ fn encoder(
     let shape = (job.size, job.fps, job.format);
     let sar = cpu_sar(job, video);
     Ok((
-        encoder_for(shape, video, crf, edge, frames, threads, sar)?,
+        encoder_for(shape, video, rate, edge, frames, threads, sar)?,
         None,
     ))
 }
@@ -396,20 +411,20 @@ pub(super) type Shape = ((u32, u32), (u32, u32), PixelFormat);
 pub(super) fn encoder_for(
     (size, fps, format): Shape,
     video: &Picked,
-    crf: u8,
+    rate: Rate,
     edge: bool,
     frames: i64,
     threads: usize,
     sar: (u16, u16),
 ) -> Result<VEnc> {
-    let (crf, gop) = tuning(fps, crf, edge, frames);
+    let (rate, gop) = tuning(fps, rate, edge, frames);
     if video.route == Route::Gpu {
         let look = ((1, 1), Color::BT709);
-        let cfg = gpu_config(video.codec, size, fps, format, (crf, gop), look);
+        let cfg = gpu_config(video.codec, size, fps, format, (rate, gop), look);
         return Ok(VEnc::Gpu(Box::new(HwEncoder::new(video.codec, &cfg)?)));
     }
     if video.codec == Codec::Vp9 {
-        let enc = vp9_encoder((size, fps), crf, gop, threads)?;
+        let enc = vp9_encoder((size, fps), rate, gop, threads)?;
         let vpcc = vp9_config(enc.color(), size, fps).to_bytes();
         return Ok(VEnc::Vp9(Box::new(enc), vpcc));
     }
@@ -423,9 +438,13 @@ pub(super) fn encoder_for(
         } else {
             Preset::Balanced
         },
-        rate: Rate::Crf(crf),
+        rate,
         gop,
-        b_frames: if edge { 0 } else { 2 },
+        b_frames: if edge || matches!(rate, Rate::Qp(_)) {
+            0
+        } else {
+            2
+        },
         threads,
         bitstream: Bitstream::LengthPrefixed,
         sar,
@@ -466,7 +485,7 @@ fn encode_group(
     video: &Picked,
     si: usize,
     spans: &[(usize, i64, i64)],
-    crf: u8,
+    rate: Rate,
     threads: usize,
     budget: &Budget,
     worker: &mut Worker,
@@ -475,7 +494,7 @@ fn encode_group(
 ) {
     if video.codec == Codec::Vp9 && video.route == Route::Cpu {
         for &(i, from, frames) in spans {
-            if !done(i, vp9_edge(job, (si, from, frames), crf, threads, budget)) {
+            if !done(i, vp9_edge(job, (si, from, frames), rate, threads, budget)) {
                 return;
             }
         }
@@ -490,7 +509,7 @@ fn encode_group(
             job,
             video,
             (si, from, frames),
-            crf,
+            rate,
             threads,
             worker,
             longest,
@@ -511,7 +530,7 @@ fn encode_edge(
     job: &Job,
     video: &Picked,
     (si, from, frames): (usize, i64, i64),
-    crf: u8,
+    rate: Rate,
     threads: usize,
     worker: &mut Worker,
     longest: i64,
@@ -522,19 +541,19 @@ fn encode_edge(
     let mut refreshed = None;
     let mut enc = match worker.enc.take() {
         Some(VEnc::Gpu(mut e)) if gpu => {
-            let config = job_config(job, video.codec, crf, true, span);
+            let config = job_config(job, video.codec, rate, true, span);
             match reuse(job, &mut e, &config) {
                 Ok(()) => VEnc::Gpu(e),
                 Err(why) => {
                     drop(e);
-                    let (e, more) = encoder(job, video, crf, true, span, threads)?;
+                    let (e, more) = encoder(job, video, rate, true, span, threads)?;
                     refreshed = why.or(more);
                     e
                 }
             }
         }
         _ => {
-            let (e, why) = encoder(job, video, crf, true, span, threads)?;
+            let (e, why) = encoder(job, video, rate, true, span, threads)?;
             refreshed = why;
             e
         }
@@ -660,7 +679,7 @@ impl Budget {
 fn vp9_edge(
     job: &Job,
     (si, from, frames): (usize, i64, i64),
-    crf: u8,
+    rate: Rate,
     threads: usize,
     budget: &Budget,
 ) -> Result<Edge> {
@@ -670,7 +689,7 @@ fn vp9_edge(
     let chunks = ((frames + CHUNK - 1) / CHUNK).clamp(1, threads.max(1) as i64);
     let len = (frames + chunks - 1) / chunks;
     let each = (threads / chunks as usize).clamp(1, 2);
-    let crf = crf.saturating_sub(2);
+    let rate = edged(rate);
     let packets = std::thread::scope(|s| -> Result<Vec<Packet>> {
         let mut senders = Vec::new();
         let mut workers = Vec::new();
@@ -684,7 +703,8 @@ fn vp9_edge(
                     let Ok(first) = rx.recv() else {
                         return Ok(Vec::new());
                     };
-                    let mut enc = vp9_encoder((job.size, job.fps), crf, n.max(1) as u32 + 1, each)?;
+                    let mut enc =
+                        vp9_encoder((job.size, job.fps), rate, n.max(1) as u32 + 1, each)?;
                     enc.set_color(color.0, color.1)?;
                     let mut out = Vec::new();
                     for f in std::iter::once(first).chain(rx) {
@@ -1020,7 +1040,7 @@ pub(super) fn run(
             smart_video(
                 job,
                 video,
-                opts.crf,
+                opts.rate(),
                 (timescale, fd),
                 &part,
                 progress,
@@ -1177,7 +1197,7 @@ fn whole_video(
     progress: Tell,
 ) -> Result<(u64, u64, Mux, Vec<String>)> {
     job.tell(progress, Stage::Encoding)?;
-    let (mut enc, why) = encoder(job, video, opts.crf, false, 0, 0)?;
+    let (mut enc, why) = encoder(job, video, opts.rate(), false, 0, 0)?;
     let rotation = if job.fit {
         0
     } else {
@@ -1493,7 +1513,7 @@ pub(super) fn copied_whole(job: &Job) -> Result<bool> {
 fn smart_video(
     job: &Job,
     video: &Picked,
-    crf: u8,
+    rate: Rate,
     (timescale, fd): (u32, i64),
     part: &Path,
     progress: Tell,
@@ -1605,7 +1625,7 @@ fn smart_video(
                         video,
                         si,
                         &spans,
-                        crf,
+                        rate,
                         per,
                         budget,
                         &mut worker,

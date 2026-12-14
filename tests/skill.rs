@@ -249,7 +249,7 @@ mod run {
             .unwrap()
     }
 
-    const REFUSED: [(&[&str], i32, &str); 16] = [
+    const REFUSED: [(&[&str], i32, &str); 17] = [
         (
             &["clip.mp4", "dot.gif", "--progress", "bar"],
             1,
@@ -269,6 +269,13 @@ mod run {
             &["clip.mp4", "bad.mp4", "--profile", "fast", "--crf", "20"],
             2,
             "use --qp with fast",
+        ),
+        (
+            &[
+                "clip.mp4", "bad.mp4", "--codec", "hevc", "--crf", "20", "--qp", "18",
+            ],
+            2,
+            "--crf and --qp both set the quality",
         ),
         (
             &["clip.mp4", "bad.mp4", "--size", "360p"],

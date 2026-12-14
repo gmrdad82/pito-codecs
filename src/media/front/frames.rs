@@ -9,7 +9,7 @@ use super::mux::{
 use super::picture::Blender;
 use super::route::{Caps, Choice, Picked, Prefs, pick_encode};
 use super::video::VideoFrame;
-use crate::media::{AudioBuffer, Codec, Error, Frame, PixelFormat, Result, Route, TimeBase};
+use crate::media::{AudioBuffer, Codec, Error, Frame, PixelFormat, Rate, Result, Route, TimeBase};
 
 #[cfg(target_os = "linux")]
 pub type Readback = Box<dyn FnOnce() -> Result<VideoFrame>>;
@@ -51,8 +51,8 @@ fn native_prefs(prefs: &Prefs) -> Prefs {
     }
 }
 
-fn open_encoder(shape: Shape, video: &mut Picked, crf: u8) -> Result<VEnc> {
-    match encoder_for(shape, video, crf, false, 0, 0, (1, 1)) {
+fn open_encoder(shape: Shape, video: &mut Picked, rate: Rate) -> Result<VEnc> {
+    match encoder_for(shape, video, rate, false, 0, 0, (1, 1)) {
         Ok(e) => Ok(e),
         Err(e) if video.route == Route::Gpu => {
             video.reasons.push(format!(
@@ -60,7 +60,7 @@ fn open_encoder(shape: Shape, video: &mut Picked, crf: u8) -> Result<VEnc> {
             ));
             video.route = Route::Cpu;
             video.codec = Codec::H264;
-            encoder_for(shape, video, crf, false, 0, 0, (1, 1))
+            encoder_for(shape, video, rate, false, 0, 0, (1, 1))
         }
         Err(e) => Err(e),
     }
@@ -145,7 +145,7 @@ fn export_sources(
     let caps = Caps::detect(&prefs);
     let mut video = pick_encode(opts.video, &prefs, &caps)?;
     let shape = (size, fps, PixelFormat::Yuv420p8);
-    let mut enc = open_encoder(shape, &mut video, opts.crf)?;
+    let mut enc = open_encoder(shape, &mut video, opts.rate())?;
     for r in &video.reasons {
         if !reasons.contains(r) {
             reasons.push(r.clone());
