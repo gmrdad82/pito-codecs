@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.3.10 — 2026-12-14
+
+### Added
+
+- `pcod convert --codec hevc` writes H.265 into a `.mp4` or `.mov` on the GPU: Main profile, 8-bit 4:2:0, SDR BT.709, tagged `hvc1`, with every convert option. `--qp` (0 to 51, 20 by default) sets the same QP on every frame; `--crf` with `--qp` is refused. Where no GPU HEVC encoder is found it writes H.264 at that QP and says why.
+- `ExportOptions` and `JoinOptions` take `qp`: an exact QP on I, P and B frames alike, on the GPU and the CPU.
+
 ## v5.3.9 — 2026-12-14
 
 ### Changed
