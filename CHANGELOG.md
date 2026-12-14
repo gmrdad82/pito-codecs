@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.3.11 — 2026-12-14
+
+### Changed
+
+- A `.mp4` or `.mov` from `pcod convert`, `pcod encode` and `pcod frames` is H.265 by default: Main profile, 8-bit 4:2:0, SDR BT.709, tagged `hvc1`, at a constant QP of 18 on every frame. `--qp N` sets another QP (0 to 51), `--crf N` a quality scale instead, and `--codec h264` writes H.264, also at QP 18 unless `--qp` or `--crf` is given. Where no GPU HEVC encoder is found it writes H.264 at that QP and says why.
+- The profiles (`fast`, `balanced`, `best`) are speed choices for H.264 (`--codec h264` and `.mkv`), each at QP 18 unless `--qp` or `--crf` is given. `--tune` goes with `--codec h264` or `.mkv`. Light web is `--crf 23`.
+- `pcod encode` and `pcod frames` take `--qp`, 18 by default, and `--crf` instead of it.
+- `ExportOptions::default()` is H.265 at QP 18; set `video: Codec::H264` and `qp: None` for H.264 at `crf`.
+
 ## v5.3.10 — 2026-12-14
 
 ### Added
